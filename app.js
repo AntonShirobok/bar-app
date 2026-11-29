@@ -925,7 +925,6 @@ function renderMore() {
   if (S.me.can_bar) html += group("Бар", [
     tile("tk", "🍸", "Тех. карты", "поиск, ПФ, батч"),
     tile("stock", "🧪", "Заготовки", "что сделать по стоку"),
-    S.me.is_owner && tile("orders", "🧾", "Заказ", "поставщикам"),
     tile("guest", "🎪", "Гостевая смена", "заказ и Excel")]);
   html += group("Моё", [
     S.me.can_hours && tile("myhours", "🕒", "Мои часы", "смены по дням"),
@@ -956,6 +955,7 @@ const quizBeta = () => S.me.quiz_beta !== false;
 function devItems() {
   return [
     S.me.can_quiz && quizBeta() && { s: "quiz", icon: "🎓", title: "Тесты", sub: "меню, аллергены, стандарты" },
+    S.me.is_owner && { s: "orders", icon: "🧾", title: "Заказ", sub: "поставщикам" },
   ].filter(Boolean);
 }
 function renderDev() {
