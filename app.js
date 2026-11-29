@@ -930,12 +930,13 @@ function renderMore() {
   html += group("Моё", [
     S.me.can_hours && tile("myhours", "🕒", "Мои часы", "смены по дням"),
     S.me.can_waiter && tile("waiter", "💵", "Смены и чаевые", "деньги за месяц"),
-    S.me.can_quiz && tile("quiz", "🎓", "Тесты", "меню, аллергены, стандарты"),
+    S.me.can_quiz && !quizBeta() && tile("quiz", "🎓", "Тесты", "меню, аллергены, стандарты"),
     tile("profile", "🙋", "Профиль", h(S.me.role || "роль не назначена"))]);
   html += group("Общее", [
     tile("bar", "🍻", "Грязнульки", "кто сейчас в баре"),
     tile("allergens", "🥜", "Аллергены", "фильтр «без…»"),
-    S.me.is_owner && tile("admin", "🔐", "Админ", "люди, зарплаты")]);
+    S.me.is_owner && tile("admin", "🔐", "Админ", "люди, зарплаты"),
+    devItems().length && tile("dev", "🚧", "В разработке", devItems().map(d => d.title).join(", "))]);
   html += `
     <div class="card" style="margin-top:14px"><h2>Тема</h2><div class="seg theme">${[["auto", "Как в Telegram"], ["light", "Светлая"], ["dark", "Тёмная"]]
       .map(([k, t]) => `<button data-act="theme" data-t="${k}" class="${THEME === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
@@ -948,7 +949,22 @@ ACT.theme = ds => {
   applyTheme(THEME, true);
   renderMore();
 };
-ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, admin: renderAdmin, profile: renderProfile }[ds.s]);
+ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, dev: renderDev, admin: renderAdmin, profile: renderProfile }[ds.s]);
+
+// ---------- в разработке: то, что пока пробует только владелец ----------
+const quizBeta = () => S.me.quiz_beta !== false;
+function devItems() {
+  return [
+    S.me.can_quiz && quizBeta() && { s: "quiz", icon: "🎓", title: "Тесты", sub: "меню, аллергены, стандарты" },
+  ].filter(Boolean);
+}
+function renderDev() {
+  setHead("В разработке", "видно только тебе");
+  const items = devItems();
+  view.innerHTML = `<div class="muted small" style="margin:0 4px 10px">Пробуем сами, прежде чем открыть команде. Когда раздел готов — он переезжает на своё место в «Ещё».</div>
+    ${items.length ? `<div class="mtiles">${items.map(d => `<button class="mtile" data-act="open" data-s="${d.s}"><span class="mtile-ic" aria-hidden="true">${d.icon}</span><b>${h(d.title)}</b><small>${h(d.sub)}</small></button>`).join("")}</div>`
+      : `<div class="card">${empty("🚧", "Сейчас ничего не в работе")}</div>`}`;
+}
 
 // ---------- официант: месяц, день ----------
 /** Карточка на главной: сколько заработал за месяц — ставка за часы и свои чаевые. */
@@ -1595,14 +1611,52 @@ function countersHtml(p) {
     <div class="muted small">${t.icon} ${h(t.title)}</div></div>`).join("")}</div>`;
 }
 ACT.openBar = () => push(renderBar);
-function renderBar() {
-  setHead("Грязнульки", human(S.me.today));
-  fresh("bar", "presence", {}, drawBar);
+/** Рабочий день по Москве, как на сервере: до 6 утра — ещё вчерашний. */
+function workDayNow() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit" })
+    .format(new Date(Date.now() - 6 * 3600 * 1000));
 }
+const onBar = () => S.stack.length ? S.stack[S.stack.length - 1] === renderBar : S.tab === "bar";
+/** Сохранённые отметки за прошлый день не показываем — только счётчики, список ждёт свежий ответ. */
+function barCached() {
+  const p = LS.get("bar");
+  if (!p || !p.counters) return null;
+  if (p.day === workDayNow()) return p;
+  return { ...p, here: [], anon: 0, total: "…", me: null, closed: false, stale: true };
+}
+function renderBar() {
+  setHead("Грязнульки", human(workDayNow()));
+  const p = barCached();
+  if (p) drawBar(p); else loading();
+  loadBar(false);
+  clearInterval(S.barTimer);  // пока экран открыт — обновляем сами, раз в 30 секунд
+  S.barTimer = setInterval(() => { if (!onBar()) clearInterval(S.barTimer); else if (!document.hidden) loadBar(true); }, 30000);
+}
+async function loadBar(quiet) {
+  if (S.barLoading) return;
+  S.barLoading = true;
+  if (onBar()) $("#sub").textContent = human(workDayNow()) + " · обновляю…";
+  try {
+    const p = await api("presence");
+    const same = JSON.stringify(p) === JSON.stringify(LS.get("bar"));
+    LS.set("bar", p);
+    if (onBar() && (!same || (S.bar && S.bar.stale))) drawBar(p);
+  } catch (e) {
+    if (onBar() && !barCached()) fail(e); else if (onBar() && !quiet) toast("Не обновилось: " + e.message);
+  } finally {
+    S.barLoading = false;
+    if (onBar()) $("#sub").textContent = human(workDayNow());
+  }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.me && onBar()) loadBar(true); });
 function drawBar(p) {
   S.bar = p;
   const me = p.me, bb = p.busbro || { bros: [], incoming: [], outgoing: [] };
   let html = `<div class="card hero">${countersHtml(p)}</div>`;
+  if (p.stale) {  // в телефоне только вчерашние отметки — ждём сегодняшние
+    view.innerHTML = html + `<div class="card"><div class="loader"></div><div class="muted small" style="text-align:center">Загружаю сегодняшние отметки…</div></div>`;
+    return;
+  }
   if (p.closed) {  // с 01:00 до 6 утра: Bus закрыт, отметки сняты сервером
     html += `<div class="card"><b>🌙 Bus закрыт</b><div class="muted small" style="margin-top:4px">Бар работает до ${h(p.closes_at || "01:00")} — все отметки сняты. Отметиться можно будет завтра.</div></div>`;
   } else if (me && me.in) {
@@ -1817,9 +1871,9 @@ function prefetch() {
   setTimeout(async () => {
     const jobs = [["sch0", "schedule", { offset: 0 }], ["menu", "menu", {}]];
     if (S.me.is_owner) jobs.push(["adm", "admin_overview", {}]);
-    for (const [key, action, params] of jobs) {
+    await Promise.all(jobs.map(async ([key, action, params]) => {
       try { const d = await api(action, params); LS.set(key, d); if (key === "menu") preloadPhotos(d); } catch (e) {}
-    }
+    }));
   }, 300);
 }
 
@@ -1850,6 +1904,7 @@ function prefetch() {
   if (boot.dashboard) LS.set("dash", boot.dashboard);
   if (boot.menu) LS.set("menu", boot.menu);
   if (boot.presence) LS.set("bar", boot.presence);
+  if (boot.presence && !S.me.is_guest && onBar() && !roleChanged) drawBar(boot.presence);
   if (roleChanged) startUI();
   else if (S.tab === "home" && !S.stack.length && boot.dashboard) drawHome(boot.dashboard);
   else if (S.me.is_guest && !S.stack.length) {  // гостю — обновить тот экран, на котором он сейчас
