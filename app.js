@@ -151,7 +151,7 @@ const ACT = {};
 
 // ================= ГЛАВНАЯ =================
 function firstName() {
-  const n = (S.me.tg_name || "").trim().split(/\s+/)[0];
+  const n = (S.me.name || S.me.tg_name || "").trim().split(/\s+/)[0];
   return n || "";
 }
 
@@ -1092,9 +1092,40 @@ function drawMyHours(d) {
 }
 ACT.myhM = ds => { S.myh = Math.min(0, (S.myh || 0) + Number(ds.d)); renderMyHours(); };
 
+/** «Моё имя»: показывает имя в приложении и даёт его сменить (1–32 символа). Для всех, включая гостей. */
+function nameCard() {
+  const nm = S.me.name || S.me.tg_name || "";
+  return `<div class="card" id="nameCard"><div class="row between"><div class="grow"><div class="muted small">Моё имя в приложении</div><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block">${h(nm || "—")}</b></div>
+    <button class="btn sm ghost" data-act="nameEdit">Изменить</button></div></div>`;
+}
+ACT.nameEdit = () => {
+  const box = $("#nameCard");
+  if (!box) return;
+  box.innerHTML = `<div class="muted small" style="margin-bottom:6px">Так тебя видят в приложении (например, в «Грязнульках»). Ник в Telegram не меняется.</div>
+    <div class="row"><input class="f" id="nameIn" maxlength="32" autocomplete="off" placeholder="Имя, до 32 символов" value="${h(S.me.name || S.me.tg_name || "")}">
+    <button class="btn sm" data-act="nameSave">Сохранить</button><button class="btn sm ghost" data-act="nameCancel">Отмена</button></div>`;
+  const inp = $("#nameIn");
+  inp.focus(); inp.select();
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") ACT.nameSave({}, $("[data-act=nameSave]")); });
+};
+ACT.nameCancel = () => { const box = $("#nameCard"); if (box) box.outerHTML = nameCard(); };
+ACT.nameSave = async (ds, el) => {
+  const inp = $("#nameIn");
+  const v = (inp ? inp.value : "").replace(/\s+/g, " ").trim();
+  if (!v) { toast("Имя не может быть пустым"); return; }
+  if (v.length > 32) { toast("Не длиннее 32 символов"); return; }
+  if (el) el.disabled = true;
+  try {
+    const r = await api("set_name", { name: v });
+    S.me.name = r.name; LS.set("me", S.me);
+    haptic("medium"); toast("Имя изменено");
+    const box = $("#nameCard"); if (box) box.outerHTML = nameCard();
+  } catch (e) { toast(e.message); if (el) el.disabled = false; }
+};
+
 function renderProfile() {
   setHead("Профиль");
-  view.innerHTML = `<div class="card">
+  view.innerHTML = nameCard() + `<div class="card">
     <div class="stat"><span>Роль</span><b>${h(S.me.role || "не назначена")}</b></div>
     <div class="stat"><span>В графике</span><span>${h(S.me.schedule_name || "—")}</span></div>
     <div class="stat"><span>В таблице чаевых</span><span>${h(S.me.tips_name || "—")}</span></div>
@@ -1640,7 +1671,7 @@ async function loadBar(quiet) {
     const p = await api("presence");
     const same = JSON.stringify(p) === JSON.stringify(LS.get("bar"));
     LS.set("bar", p);
-    if (onBar() && (!same || (S.bar && S.bar.stale))) drawBar(p);
+    if (onBar() && !$("#nameIn") && (!same || (S.bar && S.bar.stale))) drawBar(p);  // не стираем поле имени, пока его правят
   } catch (e) {
     if (onBar() && !barCached()) fail(e); else if (onBar() && !quiet) toast("Не обновилось: " + e.message);
   } finally {
@@ -1696,6 +1727,7 @@ function drawBar(p) {
       ${p.anon ? `<div class="item muted">👻 и ещё ${p.anon} инкогнито</div>` : ""}</div>`;
   html += `</div>`;
   if (p.busbro) html += busbroCard(bb);
+  if (S.me.is_guest) html += nameCard();  // гостю «Профиля» нет — имя меняется здесь
   view.innerHTML = html;
 }
 /** «Мои BusBro»: друзья по бару, уведомления о них и отправленные приглашения. */
