@@ -1403,10 +1403,11 @@ async function renderWeeksClear(done, tr, mo) {
   const pick = new Set(w.tabs.filter(t => t.filled > 0 && !t.current).map(t => t.tab));
   const trInfo = w.transfer, mp = w.month || {};
   const draw = () => {
-    view.innerHTML = `${mo && mo.action === "create" ? `<div class="card soft small">📄 Месяц закреплён: лист «${h(mo.name)}» — копия «ТабельБот» значениями.</div>` : ""}
+    const nx = n => n ? ` «ТабельБот» переключится на ${h(n.month.toLowerCase())} ${h(n.year)}.` : "";
+    view.innerHTML = `${mo && (mo.action === "create" || mo.next) ? `<div class="card soft small">📄 ${mo.action === "create" ? `Месяц закреплён: лист «${h(mo.name)}» — копия «ТабельБот» значениями.` : ""}${mo.next ? ` «ТабельБот» переключён на ${h(mo.next.month.toLowerCase())} ${h(mo.next.year)}.` : ""}</div>` : ""}
       ${mp.error ? `<div class="card small">⚠️ Очистка закрыта: ${h(mp.error)}.</div>`
-        : mp.action === "create" ? `<div class="card small">📄 Сначала сохраню «ТабельБот» в новый лист «${h(mp.name)}» — значениями, чтобы со следующего месяца ничего не переходило.</div>`
-        : mp.action === "exists" && !mo ? `<div class="card small muted">Лист «${h(mp.name)}» уже есть — его не трогаю.</div>` : ""}
+        : mp.action === "create" ? `<div class="card small">📄 Сначала сохраню «ТабельБот» в новый лист «${h(mp.name)}» — значениями, чтобы со следующего месяца ничего не переходило.${nx(mp.next)}</div>`
+        : mp.action === "exists" && !mo ? `<div class="card small muted">Лист «${h(mp.name)}» уже есть — его не трогаю.${nx(mp.next)}</div>` : ""}
       ${tr ?`<div class="card soft small">${tr.error ? `⚠️ ${h(tr.error)}` : `Неделя с ${h(human(tr.monday))} перенесена из «${h(tr.from)}» в «${h(tr.to)}»: ${tr.moved} записей. Дальше пишется в «${h(tr.to)}».`}</div>` : ""}
       ${trInfo ? `<div class="card small">🔁 Эта неделя (с ${h(human(trInfo.monday))}) — переходная, сейчас пишется в «${h(trInfo.from)}». После очистки она сама переедет в «${h(trInfo.to)}» со всеми записями${pick.has(trInfo.to) ? "" : ` — для этого отметь «${h(trInfo.to)}»`}.</div>` : ""}
       ${done ? `<div class="card soft">${done.map(x => `<div class="small">«${h(x.tab)}»: ${x.skipped ? h(x.skipped) : `стёрто ${x.cleared}, в архив — ${x.archived} строк`}</div>`).join("")}</div>` : ""}
