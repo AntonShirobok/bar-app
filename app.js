@@ -191,7 +191,7 @@ function drawHome(d) {
     const n = d.next, when = n.day === d.today ? "сегодня" : n.day === addDaysIso(d.today, 1) ? "завтра" : human(n.day);
     const team = n.team || [];
     html += `<div class="card hero2 tapcard" data-act="openSchedule" role="button" aria-label="Открыть график"><div class="row between small"><span>Ближайшая смена · ${h(when)}</span><span aria-hidden="true">График ›</span></div>
-      <div class="row between" style="align-items:flex-end;margin-top:2px"><div class="hero-time num">${n.start}–${n.end}</div>
+      <div class="row between" style="align-items:flex-end;margin-top:2px"><div class="hero-time num">${n.no_end ? `с ${n.start}` : `${n.start}–${n.end}`}</div>
       <div class="small">${hrs(n.hours)} ч${n.station ? ` · точка ${h(n.station)}` : ""}</div></div>
       ${team.length ? `<div class="ava-row">${team.slice(0, 4).map(t => `<span class="ava-s" title="${h(t)}">${h(initialsOf(t))}</span>`).join("")}
         <span class="small">${team.length > 4 ? `и ещё ${team.length - 4}` : "с тобой"}</span></div>` : ""}</div>`;
@@ -513,7 +513,7 @@ function drawSchedule() {
 function dayPanel(d, day, my) {
   const iso = `${d.year}-${String(d.month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   let html = `<div class="card"><h3>${human(iso)}</h3>`;
-  if (my.length) html += my.map(s => `<div class="myshift"><b class="num">${s.start ? `${s.start}–${s.end}` : h(s.text)}</b>
+  if (my.length) html += my.map(s => `<div class="myshift"><b class="num">${s.start ? (s.noEnd ? `с ${s.start}` : `${s.start}–${s.end}`) : h(s.text)}</b>
     <span class="muted small">${h(s.section)}${s.station ? ` · точка ${h(s.station)}` : ""}${s.hours ? ` · ${hrs(s.hours)} ч` : ""}</span></div>`).join("");
   else if (d.me) html += `<div class="muted small" style="margin-bottom:6px">У тебя выходной</div>`;
   const groups = {};
