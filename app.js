@@ -1395,25 +1395,29 @@ ACT.aRatesSave = async (ds, el) => {
 
 /** Очистка листов недель по кнопке: что выбрано — копируется в «Архив недель» и стирается. */
 ACT.aClear = () => push(renderWeeksClear);
-async function renderWeeksClear(done, tr) {
+async function renderWeeksClear(done, tr, mo) {
   setHead("Очистить листы недель");
   loading();
   let w;
   try { w = await api("admin_weeks_info"); } catch (e) { return fail(e); }
   const pick = new Set(w.tabs.filter(t => t.filled > 0 && !t.current).map(t => t.tab));
-  const trInfo = w.transfer;
+  const trInfo = w.transfer, mp = w.month || {};
   const draw = () => {
-    view.innerHTML = `${tr ? `<div class="card soft small">${tr.error ? `⚠️ ${h(tr.error)}` : `Неделя с ${h(human(tr.monday))} перенесена из «${h(tr.from)}» в «${h(tr.to)}»: ${tr.moved} записей. Дальше пишется в «${h(tr.to)}».`}</div>` : ""}
+    view.innerHTML = `${mo && mo.action === "create" ? `<div class="card soft small">📄 Месяц закреплён: лист «${h(mo.name)}» — копия «ТабельБот» значениями.</div>` : ""}
+      ${mp.error ? `<div class="card small">⚠️ Очистка закрыта: ${h(mp.error)}.</div>`
+        : mp.action === "create" ? `<div class="card small">📄 Сначала сохраню «ТабельБот» в новый лист «${h(mp.name)}» — значениями, чтобы со следующего месяца ничего не переходило.</div>`
+        : mp.action === "exists" && !mo ? `<div class="card small muted">Лист «${h(mp.name)}» уже есть — его не трогаю.</div>` : ""}
+      ${tr ?`<div class="card soft small">${tr.error ? `⚠️ ${h(tr.error)}` : `Неделя с ${h(human(tr.monday))} перенесена из «${h(tr.from)}» в «${h(tr.to)}»: ${tr.moved} записей. Дальше пишется в «${h(tr.to)}».`}</div>` : ""}
       ${trInfo ? `<div class="card small">🔁 Эта неделя (с ${h(human(trInfo.monday))}) — переходная, сейчас пишется в «${h(trInfo.from)}». После очистки она сама переедет в «${h(trInfo.to)}» со всеми записями${pick.has(trInfo.to) ? "" : ` — для этого отметь «${h(trInfo.to)}»`}.</div>` : ""}
       ${done ? `<div class="card soft">${done.map(x => `<div class="small">«${h(x.tab)}»: ${x.skipped ? h(x.skipped) : `стёрто ${x.cleared}, в архив — ${x.archived} строк`}</div>`).join("")}</div>` : ""}
       <div class="card" style="padding:0"><div class="list" style="margin:0">${w.tabs.map(t => `<label class="item tap">
         <input type="checkbox" data-t="${h(t.tab)}" ${pick.has(t.tab) ? "checked" : ""} style="width:20px;height:20px;flex:none">
         <div class="grow"><div class="t">${h(t.tab)} ${t.current ? '<span class="tag warn">эта неделя</span>' : ""}</div>
         <div class="s">${t.monday ? `неделя с ${h(human(t.monday))} · ` : ""}${t.filled ? `заполнено ячеек: ${t.filled}` : "пустой"}</div></div></label>`).join("")}</div></div>
-      <button class="btn danger" id="wcGo" ${pick.size ? "" : "disabled"}>Очистить выбранные · ${pick.size}</button>
+      <button class="btn danger" id="wcGo" ${pick.size && !mp.error ? "" : "disabled"}>Очистить выбранные · ${pick.size}</button>
       <div class="muted small" style="margin-top:8px">Стираются часы по дням, «Чаевые бар/зал», «Взял» и Нетмонет. Имена, проценты и формулы остаются.
         Перед очисткой всё копируется в лист «Архив недель» в таблице приложения — чаевые прошлых недель в приложении не пропадут.
-        Сначала закрепи месяц из «ТабельБот»: он считает часы по листам недель.</div>`;
+        Месяц из «ТабельБот» закрепляется сам: если листа месяца ещё нет, он создаётся до очистки.</div>`;
     view.querySelectorAll("input[type=checkbox]").forEach(cb => cb.addEventListener("change", () => {
       if (cb.checked) pick.add(cb.dataset.t); else pick.delete(cb.dataset.t);
       draw();
@@ -1421,9 +1425,9 @@ async function renderWeeksClear(done, tr) {
     $("#wcGo").addEventListener("click", async () => {
       const list = [...pick];
       const cur = w.tabs.find(t => t.current && pick.has(t.tab));
-      if (!confirm(`Очистить: ${list.join(", ")}?${cur ? `\n\n«${cur.tab}» — лист этой недели, в нём текущие часы и чаевые.` : ""}\n\nПеред очисткой всё сохранится в «Архив недель».`)) return;
+      if (!confirm(`Очистить: ${list.join(", ")}?${cur ? `\n\n«${cur.tab}» — лист этой недели, в нём текущие часы и чаевые.` : ""}${mp.action === "create" ? `\n\nСначала будет создан лист «${mp.name}» из «ТабельБот».` : ""}\n\nПеред очисткой всё сохранится в «Архив недель».`)) return;
       $("#wcGo").disabled = true; $("#wcGo").textContent = "Очищаю…";
-      try { const r = await api("admin_weeks_clear", { tabs: list }); toast("Готово"); replaceTop(() => renderWeeksClear(r.done, r.transfer)); }
+      try { const r = await api("admin_weeks_clear", { tabs: list }); toast("Готово"); replaceTop(() => renderWeeksClear(r.done, r.transfer, r.month)); }
       catch (e) { toast(e.message); draw(); }
     });
   };
