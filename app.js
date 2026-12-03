@@ -46,7 +46,7 @@ function dt(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date
 function human(iso) { const d = dt(iso); return `${WD[d.getDay()]}, ${d.getDate()} ${MGEN[d.getMonth()]}`; }
 function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600); }
 function haptic(kind = "light") { try { tg && tg.HapticFeedback.impactOccurred(kind); } catch (e) {} }
-function setHead(title, sub = "") { $("#title").textContent = title; $("#sub").textContent = sub; }
+function setHead(title, sub = "") { $("#title").textContent = title; $("#sub").textContent = sub; const a = $("#headAct"); if (a) a.innerHTML = ""; }
 function loading() { view.innerHTML = '<div class="loader"></div>'; }
 function empty(icon, text) { return `<div class="empty"><span class="e">${icon}</span>${text}</div>`; }
 
@@ -141,12 +141,14 @@ if (tg) tg.BackButton.onClick(back);
   document.addEventListener("touchcancel", end);
 })();
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("button[data-tab]"); if (b) { haptic(); go(b.dataset.tab); } });
-view.addEventListener("click", e => {
+function onAct(e) {
   const el = e.target.closest("[data-act]");
   if (!el) return;
   const fn = ACT[el.dataset.act];
   if (fn) { haptic(); fn(el.dataset, el, e); }
-});
+}
+view.addEventListener("click", onAct);
+$("#headAct") && $("#headAct").addEventListener("click", onAct);  // кнопки в шапке (избранное винила)
 const ACT = {};
 
 // ================= ГЛАВНАЯ =================
@@ -2009,9 +2011,9 @@ async function vnLookup(r) {
   return p;
 }
 function vnCover(r, year) {
-  const url = vnCoverUrl(r), name = (r.artist || "?").replace(/^the\s+/i, "").slice(0, 10);
+  const url = vnCoverUrl(r);
   return `<div class="vn-cover${vnIsFav(r) ? " fav" : ""}" style="--c:${vnCol(r.shelfNo)}" data-key="${h(vnKey(r))}"><i class="vn-heart"></i>
-    <div class="vn-ph"><span>${h(name)}</span></div>${url ? `<img src="${h(url)}" alt="" loading="lazy" decoding="async">` : ""}
+    <div class="vn-ph"><b>${h(r.artist || "?")}</b><span>${h(r.album || "")}</span></div>${url ? `<img src="${h(url)}" alt="" loading="lazy" decoding="async">` : ""}
     ${year && r.year ? `<span class="vn-year">${h(r.year)}</span>` : ""}</div>`;
 }
 function vnWire(root) {
@@ -2064,20 +2066,35 @@ async function renderVinyl() {
 /** Рамка экрана: переключатель разделов и тело выбранного раздела. */
 function vnDraw() {
   if (V.sec === "bar" && !V.staff) V.sec = "cat";
-  const n = V.favs.length;
-  const secs = [["cat", "Каталог"], ["pick", "Что поставить"], ["favs", n ? `♡ ${n}` : "♡"]].concat(V.staff ? [["bar", "Бар"]] : []);
+  if (V.sec === "favs") V.sec = "cat";
+  const secs = [["cat", "Каталог"], ["pick", "Подбор"]].concat(V.staff ? [["bar", "Бар"]] : []);
   setHead("Винил", `${V.records.length} ${vnPlural(V.records.length, "пластинка", "пластинки", "пластинок")} на ${V.shelves.length} ${vnPlural(V.shelves.length, "полке", "полках", "полках")}`);
+  vnHeadFav();
   view.innerHTML = `<div class="seg vn-seg">${secs.map(([k, t]) => `<button data-act="vnSec" data-s="${k}" class="${V.sec === k ? "on" : ""}">${t}</button>`).join("")}</div><div id="vnBody"></div>`;
   vnBody();
+}
+const VN_HEART = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.4A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.8-7.5 10.4-7.5 10.4z"/></svg>`;
+/** Кнопка «Избранное» в шапке винила: сердце и число сохранённых. */
+function vnHeadFav() {
+  const a = $("#headAct"), n = V.favs.length;
+  if (!a) return;
+  a.innerHTML = `<button class="vn-favbtn${n ? " on" : ""}" data-act="vnFavs" aria-label="Избранное${n ? ": " + n : ""}">${VN_HEART}${n ? `<b>${n}</b>` : ""}</button>`;
+}
+ACT.vnFavs = () => push(vnFavsScreen);
+function vnFavsScreen() {
+  const n = V.favs.length;
+  setHead("Избранное", n ? "Сохраняется в твоём Telegram" : "");
+  view.innerHTML = `<div id="vnBody"></div>`;
+  vnFavs($("#vnBody"));
 }
 function vnBody() {
   const box = $("#vnBody");
   if (!box) return;
   if (V.sec === "cat") vnCatalog(box);
   else if (V.sec === "pick") vnPick(box);
-  else if (V.sec === "favs") vnFavs(box);
   else { vnBarDraw(box); vnBarTimer(); }
 }
+ACT.vnToCat = () => { V.sec = "cat"; go("vinyl"); };
 ACT.vnSec = ds => {
   V.sec = ds.s;
   document.querySelectorAll(".vn-seg button").forEach(b => b.classList.toggle("on", b.dataset.s === V.sec));
@@ -2088,10 +2105,12 @@ ACT.vnSec = ds => {
 function vnCatalog(box) {
   const decades = [...new Set(V.records.filter(r => r.year).map(r => Math.floor(r.year / 10) * 10))].sort();
   const opt = (v, t, cur) => `<option value="${h(v)}" ${String(cur) === String(v) ? "selected" : ""}>${h(t)}</option>`;
-  box.innerHTML = `<input class="search" id="vnq" type="search" placeholder="Исполнитель, альбом, жанр" autocomplete="off" enterkeyhint="search" value="${h(V.q)}">
+  const nf = [V.decade, V.tempo, V.sort !== "shelf" ? 1 : ""].filter(Boolean).length;
+  box.innerHTML = `<div class="vn-searchrow"><input class="search" id="vnq" type="search" placeholder="Исполнитель, альбом, жанр" autocomplete="off" enterkeyhint="search" value="${h(V.q)}">
+    <button class="vn-fbtn${V.fOpen || nf ? " on" : ""}" data-act="vnFilt" aria-label="Фильтры" aria-expanded="${!!V.fOpen}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>${nf ? `<b>${nf}</b>` : ""}</button></div>
     <div class="chips" id="vnShelves"><button class="chip ${V.shelf ? "" : "on"}" data-act="vnShelf" data-n="0">Все <span class="num muted">${V.records.length}</span></button>${V.shelves.map(s =>
       `<button class="chip ${V.shelf === s.no ? "on" : ""}" data-act="vnShelf" data-n="${s.no}"><i class="vn-dot" style="background:${vnCol(s.no)}"></i>${h(s.name)} <span class="num muted">${s.count}</span></button>`).join("")}</div>
-    <div class="vn-filters">
+    <div class="vn-filters"${V.fOpen ? "" : " hidden"}>
       <select class="f" id="vnDecade" aria-label="Десятилетие">${opt("", "Все годы", V.decade)}${decades.map(d => opt(d, d + "-е", V.decade)).join("")}</select>
       <select class="f" id="vnTempo" aria-label="Темп">${opt("", "Любой темп", V.tempo)}${opt("slow", "Медленно · до 95", V.tempo)}${opt("mid", "Средне · 95–120", V.tempo)}${opt("fast", "Быстро · 120+", V.tempo)}</select>
       <select class="f" id="vnSort" aria-label="Сортировка">${opt("shelf", "По полкам", V.sort)}${opt("year", "По году", V.sort)}${opt("artist", "А–Я", V.sort)}</select></div>
@@ -2104,6 +2123,7 @@ function vnCatalog(box) {
   $("#vnSort").addEventListener("change", e => { V.sort = e.target.value; vnGrid(); });
   vnGrid();
 }
+ACT.vnFilt = () => { V.fOpen = !V.fOpen; vnBody(); };
 ACT.vnShelf = (ds, el) => {
   V.shelf = Number(ds.n);
   document.querySelectorAll("#vnShelves .chip").forEach(c => c.classList.toggle("on", c === el));
@@ -2161,7 +2181,7 @@ function vnSimilar(r) {
 }
 function vnFavBtn(r) {
   const on = vnIsFav(r);
-  return `<button class="btn ${on ? "" : "ghost"}" data-act="vnFav" data-id="${r.id}">${on ? "♥ В избранном" : "♡ В избранное"}</button>`;
+  return `<button class="btn ghost vn-favbig${on ? " on" : ""}" data-act="vnFav" data-id="${r.id}">${VN_HEART}${on ? "В избранном" : "В избранное"}</button>`;
 }
 function vnDetail(r) {
   setHead(r.album, r.artist);
@@ -2169,12 +2189,33 @@ function vnDetail(r) {
   view.innerHTML = `<div class="card"><div class="vn-big">${vnCover(r)}</div>
     <div class="kpis"><div><small>Год</small><b>${h(r.year || "—")}</b></div><div><small>BPM</small><b>${h(r.bpm || "—")}</b></div>
       <div><small>Полка</small><b>${r.shelfNo ? h(vnShort(r)) : "—"}</b></div></div>
-    <div class="vn-tags"><span class="tag" style="box-shadow:inset 0 0 0 1.5px ${vnCol(r.shelfNo)}">📦 ${h(r.shelf)}</span>
+    <div class="vn-tags"><span class="tag vn-shelftag"><i class="vn-dot" style="background:${vnCol(r.shelfNo)}"></i>${h(r.shelf)}</span>
       ${r.tags.map(t => `<button class="chip" data-act="vnTag" data-t="${h(t)}">${h(t)}</button>`).join("")}</div>
     <div id="vnFavBox">${vnFavBtn(r)}</div></div>
+    <div id="vnTracks"></div>
     ${sim.length ? `<div class="card"><h2>Похожее на полках</h2><div class="vn-row">${sim.map(x => vnRec(x, false)).join("")}</div></div>` : ""}`;
   vnWire(view);
+  vnTracksDraw(r);
 }
+/** Треклисты из iTunes (tools/vinyl_tracks.py → vinyl/tracks.json). Издание может отличаться от нашей пластинки. */
+let vnTracksP = null;
+function vnTracksLoad() {
+  if (!vnTracksP) vnTracksP = fetch("vinyl/tracks.json?v=" + APP_VER).then(r => (r.ok ? r.json() : {})).catch(() => ({}));
+  return vnTracksP;
+}
+const vnDur = sec => (sec ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}` : "");
+async function vnTracksDraw(r) {
+  const all = await vnTracksLoad(), t = all[vnKey(r)], box = $("#vnTracks");
+  if (!box || !t || !t.tracks || !t.tracks.length) return;
+  const SHOW = 6, many = t.tracks.length > SHOW + 2;
+  const row = ([name, sec], i) => `<li${many && i >= SHOW ? " hidden" : ""}><span class="n">${i + 1}</span><span class="t">${h(name)}</span><span class="d">${vnDur(sec)}</span></li>`;
+  const total = t.tracks.reduce((a, x) => a + (x[1] || 0), 0);
+  box.innerHTML = `<div class="card"><h2>Композиции <span class="muted small" style="text-transform:none;letter-spacing:0;font-weight:400">· ${t.tracks.length}${total ? ", " + Math.round(total / 60) + " мин" : ""}</span></h2>
+    <ol class="vn-tracks">${t.tracks.map(row).join("")}</ol>
+    ${many ? `<button class="btn ghost sm" data-act="vnAllTracks" style="width:100%;margin-top:6px">Показать все ${t.tracks.length}</button>` : ""}
+    <div class="muted small" style="margin-top:8px">По данным iTunes — на нашем издании порядок и состав могут отличаться.</div></div>`;
+}
+ACT.vnAllTracks = (ds, el) => { el.closest(".card").querySelectorAll(".vn-tracks li[hidden]").forEach(li => li.hidden = false); el.remove(); };
 ACT.vnFav = ds => {
   const r = V.records.find(x => x.id === Number(ds.id));
   if (!r) return;
@@ -2243,9 +2284,9 @@ function vnFavs(box) {
   const byId = new Map(V.records.map(r => [vnFavId(r), r]));
   const list = V.favs.map(id => byId.get(id)).filter(Boolean);
   box.innerHTML = list.length
-    ? `<div class="muted small" style="margin:0 4px 8px">${list.length} ${vnPlural(list.length, "пластинка", "пластинки", "пластинок")}. Сохраняется в твоём Telegram.</div><div class="vn-grid">${list.map(r => vnRec(r)).join("")}</div>`
-    : `<div class="card">${empty("♡", "Нажми ♡ в карточке пластинки, и она появится здесь. Можно показать список бармену или вернуться к ней в следующий раз.")}
-      <button class="btn ghost" data-act="vnSec" data-s="cat">Открыть каталог</button></div>`;
+    ? `<div class="muted small" style="margin:0 4px 8px">${list.length} ${vnPlural(list.length, "пластинка", "пластинки", "пластинок")}</div><div class="vn-grid">${list.map(r => vnRec(r)).join("")}</div>`
+    : `<div class="card">${empty(`<span class="vn-favbtn" style="display:inline-flex;background:none">${VN_HEART}</span>`, "Нажми «В избранное» в карточке пластинки, и она появится здесь. Можно показать список бармену или вернуться к ней в следующий раз.")}
+      <button class="btn ghost" data-act="vnToCat">Открыть каталог</button></div>`;
   vnWire(box);
 }
 
