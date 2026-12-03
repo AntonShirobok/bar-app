@@ -484,7 +484,7 @@ ACT.hoursSave = async (ds, el) => {
 async function renderSchedule() {
   setHead("График", S.me.schedule_name || "");
   fresh("sch" + S.sched.offset, "schedule", { offset: S.sched.offset }, d => { S.schedData = d; drawSchedule(); });
-  if (!S.me.is_guest) api("wishes").then(w => {
+  if (S.me.can_wishes) api("wishes").then(w => {
     S.wishes = w;
     let box = $("#wishBox");
     if (!box && S.tab === "schedule" && !S.stack.length) {  // график не открылся — пожелания всё равно показываем
@@ -511,7 +511,7 @@ function drawSchedule() {
   const d = S.schedData, title = `${MONTHS[d.month - 1]} ${d.year}`;
   let html = `<div class="monthnav"><button data-act="schMonth" data-d="-1" ${S.sched.offset <= -2 ? "disabled" : ""}>‹</button>
     <b>${title}</b><button data-act="schMonth" data-d="1" ${S.sched.offset >= 2 ? "disabled" : ""}>›</button></div>`;
-  if (!d.title) { view.innerHTML = html + `<div class="card">${empty("🗓", `В таблице графика нет листа «${title}»`)}</div><div id="wishBox">${S.me.is_guest ? "" : wishesBlock()}</div>`; return; }
+  if (!d.title) { view.innerHTML = html + `<div class="card">${empty("🗓", `В таблице графика нет листа «${title}»`)}</div><div id="wishBox">${S.me.can_wishes ? wishesBlock() : ""}</div>`; return; }
   const days = new Date(d.year, d.month, 0).getDate();
   const todayD = dt(d.today), isCur = todayD.getFullYear() === d.year && todayD.getMonth() + 1 === d.month;
   if (!S.sched.day || S.sched.day > days) S.sched.day = isCur ? todayD.getDate() : 1;
@@ -532,7 +532,7 @@ function drawSchedule() {
   }
   html += `</div>`;
   html += `<div id="dayPanel">${dayPanel(d, S.sched.day, mine[S.sched.day] || [])}</div>`;
-  html += `<div id="wishBox">${S.me.is_guest ? "" : wishesBlock()}</div>`;
+  html += `<div id="wishBox">${S.me.can_wishes ? wishesBlock() : ""}</div>`;
   view.innerHTML = html;
 }
 function dayPanel(d, day, my) {
@@ -974,7 +974,7 @@ ACT.theme = ds => {
   applyTheme(THEME, true);
   renderMore();
 };
-ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, dev: renderDev, admin: renderAdmin, profile: renderProfile }[ds.s]);
+ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, dev: renderDev, schedfill: renderAdminSchedfill, admin: renderAdmin, profile: renderProfile }[ds.s]);
 
 // ---------- в разработке: то, что пока пробует только владелец ----------
 const quizBeta = () => S.me.quiz_beta !== false;
@@ -982,6 +982,7 @@ function devItems() {
   return [
     S.me.can_quiz && quizBeta() && { s: "quiz", icon: "🎓", title: "Тесты", sub: "меню, аллергены, стандарты" },
     S.me.is_owner && { s: "orders", icon: "🧾", title: "Заказ", sub: "поставщикам" },
+    S.me.is_owner && S.me.schedfill_beta !== false && { s: "schedfill", icon: "🗓", title: "Автозаполнение графика", sub: "пожелания и расстановка" },
   ].filter(Boolean);
 }
 function renderDev() {
@@ -1273,12 +1274,11 @@ function drawAdminHome() {
     ${t("aSec", "counters", "🥃", "Счётчики", "Хайболы, шампейн шауэры")}
     ${t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет")}
     ${t("aSec", "menu", "🍽", "Меню", "Скрыть разделы и позиции")}
-    ${S.me.is_owner ? t("aSec", "schedfill", "🗓", "Автозаполнение графика", "Пожелания и расстановка") : ""}
     ${t("aSec", "data", "⚙️", "Данные", a.bot_online ? "бот на связи" : "бот не на связи", !a.bot_online)}
   </div>`;
 }
 ACT.aCat = ds => push(() => renderAdminList(ds.c));
-ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" ? renderAdminCounters : ds.c === "menu" ? renderAdminMenu : ds.c === "schedfill" ? renderAdminSchedfill : renderAdminData);
+ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" ? renderAdminCounters : ds.c === "menu" ? renderAdminMenu : renderAdminData);
 
 // ---------- админка: что показывать в меню ----------
 /** Разделы и позиции с переключателями: выключил — у всех пропало из меню (в таблицах ничего не меняется). */
