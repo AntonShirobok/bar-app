@@ -484,12 +484,34 @@ ACT.hoursSave = async (ds, el) => {
 async function renderSchedule() {
   setHead("График", S.me.schedule_name || "");
   fresh("sch" + S.sched.offset, "schedule", { offset: S.sched.offset }, d => { S.schedData = d; drawSchedule(); });
+  if (!S.me.is_guest) api("wishes").then(w => {
+    S.wishes = w;
+    let box = $("#wishBox");
+    if (!box && S.tab === "schedule" && !S.stack.length) {  // график не открылся — пожелания всё равно показываем
+      view.insertAdjacentHTML("beforeend", `<div id="wishBox"></div>`); box = $("#wishBox");
+    }
+    if (box) box.innerHTML = wishesBlock();
+  }).catch(() => {});
+}
+/** «Мои пожелания выходных»: даты, статусы, какие половины месяца сейчас принимаются. */
+function wishesBlock() {
+  const w = S.wishes;
+  if (!w) return "";
+  const st = { wait: ["ждёт решения", "warn"], ok: ["выходной дали", "ok"], no: ["отказ", "bad"] };
+  const sd = iso => { const d = dt(iso); return `${WD[d.getDay()].toLowerCase()} ${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}`; };
+  const list = (w.list || []).map(x => { const t = st[x.status] || st.wait;
+    return `<div class="item"><div class="grow"><div class="t">${sd(x.date)}${x.reason ? ` · ${h(x.reason)}` : ""}</div>
+      ${x.note ? `<div class="s">${h(x.note)}</div>` : ""}</div><span class="tag ${t[1]}">${t[0]}</span></div>`; }).join("");
+  const open = (w.open || []).map(o => `<div class="small">${h(o.label)} — принимаю до ${human(o.deadline)}</div>`).join("");
+  return `<div class="card"><h3>Мои пожелания выходных</h3>${list ? `<div class="list">${list}</div>` : ""}
+    ${open ? `<div class="muted" style="margin-top:8px">${open}</div>` : ""}
+    ${w.how ? `<div class="muted small" style="margin-top:8px">${h(w.how)}</div>` : ""}</div>`;
 }
 function drawSchedule() {
   const d = S.schedData, title = `${MONTHS[d.month - 1]} ${d.year}`;
   let html = `<div class="monthnav"><button data-act="schMonth" data-d="-1" ${S.sched.offset <= -2 ? "disabled" : ""}>‹</button>
     <b>${title}</b><button data-act="schMonth" data-d="1" ${S.sched.offset >= 2 ? "disabled" : ""}>›</button></div>`;
-  if (!d.title) { view.innerHTML = html + `<div class="card">${empty("🗓", `В таблице графика нет листа «${title}»`)}</div>`; return; }
+  if (!d.title) { view.innerHTML = html + `<div class="card">${empty("🗓", `В таблице графика нет листа «${title}»`)}</div><div id="wishBox">${S.me.is_guest ? "" : wishesBlock()}</div>`; return; }
   const days = new Date(d.year, d.month, 0).getDate();
   const todayD = dt(d.today), isCur = todayD.getFullYear() === d.year && todayD.getMonth() + 1 === d.month;
   if (!S.sched.day || S.sched.day > days) S.sched.day = isCur ? todayD.getDate() : 1;
@@ -510,6 +532,7 @@ function drawSchedule() {
   }
   html += `</div>`;
   html += `<div id="dayPanel">${dayPanel(d, S.sched.day, mine[S.sched.day] || [])}</div>`;
+  html += `<div id="wishBox">${S.me.is_guest ? "" : wishesBlock()}</div>`;
   view.innerHTML = html;
 }
 function dayPanel(d, day, my) {
@@ -1250,11 +1273,12 @@ function drawAdminHome() {
     ${t("aSec", "counters", "🥃", "Счётчики", "Хайболы, шампейн шауэры")}
     ${t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет")}
     ${t("aSec", "menu", "🍽", "Меню", "Скрыть разделы и позиции")}
+    ${S.me.is_owner ? t("aSec", "schedfill", "🗓", "Автозаполнение графика", "Пожелания и расстановка") : ""}
     ${t("aSec", "data", "⚙️", "Данные", a.bot_online ? "бот на связи" : "бот не на связи", !a.bot_online)}
   </div>`;
 }
 ACT.aCat = ds => push(() => renderAdminList(ds.c));
-ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" ? renderAdminCounters : ds.c === "menu" ? renderAdminMenu : renderAdminData);
+ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" ? renderAdminCounters : ds.c === "menu" ? renderAdminMenu : ds.c === "schedfill" ? renderAdminSchedfill : renderAdminData);
 
 // ---------- админка: что показывать в меню ----------
 /** Разделы и позиции с переключателями: выключил — у всех пропало из меню (в таблицах ничего не меняется). */
@@ -1299,6 +1323,85 @@ function drawAdminMenu() {
 }
 ACT.amMode = ds => { S.am.mode = ds.m; drawAdminMenu(); };
 ACT.amSec = ds => { if (S.am.open.has(ds.k)) S.am.open.delete(ds.k); else S.am.open.add(ds.k); drawAdminMenu(); };
+
+// ---------- админка: автозаполнение графика ----------
+async function renderAdminSchedfill() {
+  setHead("Автозаполнение", "график");
+  if (!S.sf) loading();
+  try { S.sf = await api("admin_schedfill"); } catch (e) { return fail(e); }
+  drawAdminSchedfill();
+}
+function sfReport(x, r) {
+  const sd = iso => human(iso);
+  const sec = (t, rows) => rows.length ? `<div class="muted small" style="margin-top:8px">${t}</div>${rows.join("")}` : "";
+  return `<div style="margin-top:10px;border-top:1px solid var(--line, rgba(128,128,128,.25));padding-top:8px"><b>Отчёт</b> <span class="muted small">${h(r.at || "")}${r.sheet ? ` · лист «${h(r.sheet)}»` : ""}</span>
+    <div class="stat"><span>Поставлено смен</span><span><b>${r.assigned || 0}</b></span></div>
+    <div class="stat"><span>Ручных клеток оставлено</span><span><b>${r.kept || 0}</b></span></div>
+    ${r.granted != null ? `<div class="stat"><span>Выходных дано</span><span><b>${r.granted}</b></span></div>` : ""}
+    ${sec("Недоборы", (r.short || []).map(s => `<div class="small">${sd(s.date)} · ${h(s.section)} · ${h(s.shift)} — нужно ${s.need}, стоит ${s.got}${s.note ? ` <span class="muted">(${h(s.note)})</span>` : ""}</div>`))}
+    ${sec("Отказы", (r.refused || []).map(s => `<div class="small">${h(s.name)} · ${sd(s.date)}${s.note ? ` <span class="muted">— ${h(s.note)}</span>` : ""}</div>`))}
+    ${sec("Прочее", (r.other || []).map(s => `<div class="small">${h(s.name)} · ${sd(s.date)}${s.note ? ` <span class="muted">— ${h(s.note)}</span>` : ""}</div>`))}
+    ${(r.rules_errors || []).length ? `<div class="small" style="color:var(--danger);margin-top:8px">${r.rules_errors.map(h).join("<br>")}</div>` : ""}
+    ${(r.hours || []).length ? `<div class="muted small" style="margin-top:8px">Часы: ${r.hours.map(o => `${h(o.name)} ${hrs(o.hours)}`).join(" · ")}</div>` : ""}
+    <div style="margin-top:10px">${r.published ? '<span class="tag ok">сотрудники видят</span>'
+      : `<button class="btn sm" data-act="sfPublish" data-y="${x.year}" data-m="${x.month}" data-hf="${x.half}">Показать сотрудникам</button>`}</div></div>`;
+}
+function drawAdminSchedfill() {
+  const d = S.sf, ru = d.rules || {}, errs = ru.errors || [];
+  let html = `<div class="card"><h3>Таблица графика</h3>`;
+  if (d.sheet_url) html += `<a class="pf" data-act="link" data-url="${h(d.sheet_url)}">Открыть таблицу</a>`;
+  else html += `<label class="l" style="margin-top:0">Ссылка на Google-таблицу</label>
+    <input class="f" id="sfSheet" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/…">
+    <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="sfSheet">Сохранить</button>
+    <button class="btn sm ghost" data-act="sfCopy">Создать копию из xlsx</button></div>`;
+  if (d.sheet_error) html += `<div class="small" style="color:var(--danger);margin-top:8px">${h(d.sheet_error)}</div>`;
+  html += `</div><div class="card"><h3>Правила</h3>
+    <div class="stat"><span>Строк смен</span><span>${Array.isArray(ru.shifts) ? ru.shifts.length : (ru.shifts || 0)}</span></div>
+    <div class="stat"><span>Особые правила</span><span>${Array.isArray(ru.special) ? ru.special.length : (ru.special || 0)}</span></div>
+    ${ru.limits ? `<div class="stat"><span>Лимиты</span><span>подряд ${ru.limits.run}, в неделю ${ru.limits.week}</span></div>` : ""}
+    ${errs.length ? `<div class="small" style="color:var(--danger);margin-top:6px">${errs.map(h).join("<br>")}</div>` : ""}
+    ${ru.url ? `<a class="pf" data-act="link" data-url="${h(ru.url)}">Открыть лист правил</a>` : ""}</div>`;
+  for (const x of d.halves || []) {
+    const ws = x.wishes || [];
+    html += `<div class="card"><div class="row between"><h3>${h(x.label)}</h3><span class="muted small">${x.closed ? "приём закрыт" : `приём до ${human(x.deadline)}`}</span></div>
+      <div class="muted small">Пожеланий: <b>${ws.length}</b></div>
+      ${ws.length ? `<div class="list">${ws.map(w => `<div class="item"><div class="grow"><div class="t">${h(w.name)} · ${human(w.date)}</div>
+        <div class="s">${h(w.reason || "")}${w.note ? ` · ${h(w.note)}` : ""}</div></div>
+        <span class="tag ${w.status === "ok" ? "ok" : w.status === "no" ? "bad" : "warn"}">${w.status === "ok" ? "дали" : w.status === "no" ? "отказ" : w.status === "other" ? "решай сам" : "ждёт"}</span></div>`).join("")}</div>` : ""}
+      <button class="btn" data-act="sfRun" data-y="${x.year}" data-m="${x.month}" data-hf="${x.half}">Заполнить</button>
+      ${x.report ? sfReport(x, x.report) : ""}</div>`;
+  }
+  view.innerHTML = html;
+}
+ACT.sfSheet = async (ds, el) => {
+  const sheet = $("#sfSheet").value.trim();
+  if (!sheet) return toast("Вставь ссылку на таблицу");
+  el.disabled = true;
+  try { await api("admin_schedfill_sheet", { sheet }); toast("Сохранил"); renderAdminSchedfill(); } catch (e) { toast(e.message); el.disabled = false; }
+};
+ACT.sfCopy = async (ds, el) => {
+  el.disabled = true;
+  try { await api("admin_schedfill_copy"); toast("Копия создана"); renderAdminSchedfill(); }
+  catch (e) { S.sf.sheet_error = e.message; drawAdminSchedfill(); }
+};
+ACT.sfRun = async (ds, el) => {
+  const p = { year: Number(ds.y), month: Number(ds.m), half: Number(ds.hf) };
+  el.disabled = true;
+  try {
+    try { await api("admin_schedfill_run", p); }
+    catch (e) {
+      if (e.status !== 409) throw e;
+      if (!(await confirmBox(`${e.message}. Всё равно заполнить сейчас?`))) { el.disabled = false; return; }
+      await api("admin_schedfill_run", { ...p, force: true });
+    }
+    toast("Заполнил"); renderAdminSchedfill();
+  } catch (e) { toast(e.message); el.disabled = false; }
+};
+ACT.sfPublish = async (ds, el) => {
+  el.disabled = true;
+  try { await api("admin_schedfill_publish", { year: Number(ds.y), month: Number(ds.m), half: Number(ds.hf) }); toast("Сотрудники увидят"); renderAdminSchedfill(); }
+  catch (e) { toast(e.message); el.disabled = false; }
+};
 
 function renderAdminList(cat) {
   const c = ADMIN_CATS[cat];
