@@ -93,7 +93,7 @@ function go(tab) {
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   backBtn();
   window.scrollTo(0, 0);
-  ({ home: renderHome, schedule: renderSchedule, menu: renderMenu, more: renderMore, bar: renderBar })[tab]();
+  ({ home: renderHome, schedule: renderSchedule, menu: renderMenu, more: renderMore, bar: renderBar, vinyl: renderVinyl })[tab]();
 }
 function push(fn) { S.stack.push(fn); backBtn(); window.scrollTo(0, 0); fn(); }
 function replaceTop(fn) { S.stack[S.stack.length - 1] = fn; fn(); }
@@ -107,7 +107,7 @@ if (tg) tg.BackButton.onClick(back);
 /** Свайп вправо — назад, как в приложениях телефона. Не мешает каруселям, полям ввода и прокрутке. */
 (function swipeBack() {
   let x0 = 0, y0 = 0, dx = 0, on = false, locked = false;
-  const SKIP = ".wcar, input, textarea, select, [data-noswipe], #tabs, .sheet";  // слушаем весь экран, не только плитки
+  const SKIP = ".wcar, .vn-row, input, textarea, select, [data-noswipe], #tabs, .sheet";  // слушаем весь экран, не только плитки
   document.addEventListener("touchstart", e => {
     on = false; locked = false; dx = 0;
     if (!S.stack.length || e.touches.length !== 1 || e.target.closest(SKIP)) return;
@@ -812,7 +812,8 @@ async function renderMenu() {
 }
 function drawMenuScreen() {
   const m = S.menu;
-  let html = `<div class="seg"><button data-act="menuMode" data-m="bar" class="${S.menuMode === "bar" ? "on" : ""}">Бар</button>
+  let html = (S.me.is_visitor ? `<div class="muted small" style="text-align:center;margin:0 8px 8px">Работаешь в баре? Напиши боту /start — владелец откроет доступ</div>` : "")
+    + `<div class="seg"><button data-act="menuMode" data-m="bar" class="${S.menuMode === "bar" ? "on" : ""}">Бар</button>
     <button data-act="menuMode" data-m="kitchen" class="${S.menuMode === "kitchen" ? "on" : ""}">Кухня</button></div>`;
   const kitchen = S.menuMode === "kitchen";
   if (kitchen && m.kitchen.error && !m.kitchen.items.length) {
@@ -1222,11 +1223,13 @@ ACT.gPick = async ds => {
 };
 
 // ---------- админ ----------
+/** Роль «ВИП-гость»; старое «гость» (из кэша или старого скрипта) считаем тем же. */
+const isVipRole = r => r === "ВИП-гость" || r === "гость";
 // Админка: стартовый экран — плитки-разделы, внутри — список людей. Открывается из сохранённых данных.
 const ADMIN_CATS = {
   new: { icon: "🔔", title: "Заявки", hint: "Ждут твоего разрешения", test: u => !u.owner && u.status === "pending" },
-  staff: { icon: "🧑‍🍳", title: "Сотрудники", hint: "Все, у кого роль не «гость»", test: u => u.status === "approved" && (u.owner || (u.role && u.role !== "гость")) },
-  guests: { icon: "🍽", title: "Гости", hint: "Видят только меню", test: u => !u.owner && u.status === "approved" && (!u.role || u.role === "гость") },
+  staff: { icon: "🧑‍🍳", title: "Сотрудники", hint: "Все, у кого роль не «ВИП-гость»", test: u => u.status === "approved" && (u.owner || (u.role && !isVipRole(u.role))) },
+  guests: { icon: "🍽", title: "ВИП-гости", hint: "Видят меню, винил и Грязнульки", test: u => !u.owner && u.status === "approved" && (!u.role || isVipRole(u.role)) },
   closed: { icon: "🚫", title: "Доступ закрыт", hint: "Бот им ничего не показывает", test: u => u.status === "rejected" },
 };
 async function renderAdmin() {
@@ -1240,7 +1243,7 @@ function drawAdminHome() {
   view.innerHTML = `<div class="tiles">
     ${t("aCat", "new", ADMIN_CATS.new.icon, "Заявки", n("new") ? `<b>${n("new")}</b> ждут` : "нет", n("new") > 0)}
     ${t("aCat", "staff", ADMIN_CATS.staff.icon, "Сотрудники", `${n("staff")} чел.`)}
-    ${t("aCat", "guests", ADMIN_CATS.guests.icon, "Гости", `${n("guests")} чел.`)}
+    ${t("aCat", "guests", ADMIN_CATS.guests.icon, "ВИП-гости", `${n("guests")} чел.`)}
     ${t("aCat", "closed", ADMIN_CATS.closed.icon, "Доступ закрыт", `${n("closed")} чел.`)}
     ${t("aSec", "counters", "🥃", "Счётчики", "Хайболы, шампейн шауэры")}
     ${t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет")}
@@ -1303,7 +1306,7 @@ function renderAdminList(cat) {
     if (!list.length) { view.innerHTML = `<div class="card">${empty(c.icon, "Здесь пока никого")}</div>`; return; }
     view.innerHTML = `<div class="card" style="padding:0"><div class="list" style="margin:0">${list.map(u => {
       const tag = u.owner ? '<span class="tag">владелец</span>' : u.status === "rejected" ? '<span class="tag bad">закрыт</span>'
-        : `<span class="tag">${h(u.role || "гость")}</span>`;
+        : `<span class="tag">${h(u.role || "ВИП-гость")}</span>`;
       const linked = h([u.schedule_name, u.tips_name].filter(Boolean).join(" · ") || "не связан с таблицами");
       const quick = u.status === "pending" ? `<div class="btns" style="gap:4px;flex:none"><button class="btn sm" data-act="aUser" data-id="${u.id}" data-ok="1">Пустить</button>
         <button class="btn sm danger" data-act="aUser" data-id="${u.id}" data-ok="0">✕</button></div>` : '<span class="chev"></span>';
@@ -1441,7 +1444,7 @@ ACT.aUser = async (ds, el, e) => {
   const id = Number(ds.id), ok = ds.ok === "1";
   const u = S.adm && S.adm.users.find(x => x.id === id);
   const prev = u && { status: u.status, new: u.new };
-  if (u) { u.status = ok ? "approved" : "rejected"; u.new = false; if (ok && !u.role) u.role = "гость"; LS.set("adm", S.adm); }
+  if (u) { u.status = ok ? "approved" : "rejected"; u.new = false; if (ok && !u.role) u.role = "ВИП-гость"; LS.set("adm", S.adm); }
   S.stack[S.stack.length - 1]();
   try {
     await api("admin_user", { id, ok });
@@ -1465,7 +1468,7 @@ function drawAdminUser(p) {
   const secs = {};
   p.schedule.forEach(x => (secs[x.section] = secs[x.section] || []).push(x.name));
   const sn = u.schedule_name || sg.schedule_name || "", tn = u.tips_name || sg.tips_name || "";
-  const rl = u.role && u.role !== "гость" ? u.role : (sg.role || u.role || "");
+  const rl = u.role && !isVipRole(u.role) ? u.role : (sg.role || u.role || "");
   const hint = (c, s) => !c && s ? ' <span class="tag warn">подсказка</span>' : "";
   const status = u.owner ? "владелец" : ({ approved: "есть доступ", pending: "ждёт разрешения", rejected: "доступ закрыт" }[u.status] || "—");
   view.innerHTML = `<div class="card row" style="gap:12px"><div class="ava big">${h(initials(u.name))}</div>
@@ -1475,9 +1478,9 @@ function drawAdminUser(p) {
       : `<button class="btn" data-act="aUser" data-id="${u.id}" data-ok="1">${u.status === "pending" ? "Пустить" : "Открыть доступ"}</button>
          ${u.status === "pending" ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Отклонить</button>` : ""}`}</div>`}
     <div class="card">
-      <label class="l" style="margin-top:0">Роль${hint(u.role && u.role !== "гость" ? u.role : "", sg.role)}</label>
+      <label class="l" style="margin-top:0">Роль${hint(u.role && !isVipRole(u.role) ? u.role : "", sg.role)}</label>
       <select class="f" id="uRole"><option value="">— не назначена —</option>${p.roles.map(r => `<option ${r === rl ? "selected" : ""}>${h(r)}</option>`).join("")}</select>
-      <div class="muted small" style="margin-top:4px">Гость видит только меню. ТК, заготовки и учёт часов — бармены и администраторы.</div>
+      <div class="muted small" style="margin-top:4px">ВИП-гость видит меню, винил и Грязнульки. ТК, заготовки и учёт часов — бармены и администраторы.</div>
       <label class="l">Кто в графике${hint(u.schedule_name, sg.schedule_name)}</label>
       <select class="f" id="uSched"><option value="">— не связан —</option>${Object.entries(secs).map(([s, ns]) => `<optgroup label="${h(s)}">${ns.map(n => `<option ${n === sn ? "selected" : ""}>${h(n)}</option>`).join("")}</optgroup>`).join("")}</select>
       <label class="l">Кто в таблице чаевых${hint(u.tips_name, sg.tips_name)}</label>
@@ -1880,30 +1883,545 @@ function renderQuizResults() {
   });
 }
 
+// ================= ВИНИЛ =================
+// Каталог пластинок бара: обложки, поиск, полки, «Что поставить?», избранное; сотрудникам — «Бар» (подсказки под смену),
+// админу — скрытая полка. Пластинки приходят с сервера (api("vinyl")), при ошибке берём запасной vinyl/vinyl.json.
+const VN_SHELF_COLORS = ["#e8a24a", "#e0664f", "#b48ce0", "#4fc1c9", "#ef7fa8", "#9ccf6a", "#d8c27a", "#7f9be8"];
+// Цветные полки: цвет берём из названия («Красная — Рок»), иначе по номеру полки.
+const VN_NAMED_COLORS = [[/красн/i, "#e0574a"], [/оранж/i, "#ee8a3c"], [/ж[её]лт/i, "#e3c043"], [/зел[её]н/i, "#62b86a"], [/син|голуб/i, "#5b8de0"], [/фиолет/i, "#a070dc"]];
+const V = { records: [], raw: [], hidden: [], byKey: new Map(), covers: null, pre: null, shelves: [], shelfColor: {}, shelfShort: {}, sig: "",
+            shelf: 0, q: "", decade: "", tempo: "", sort: "shelf", sec: "cat", mood: null,
+            favs: [], staff: false, admin: false, tok: 0, timer: null };
+const vnKey = r => `${r.artist}|${r.album}`;
+const vnCol = no => V.shelfColor[no] || (no > 0 ? VN_SHELF_COLORS[(no - 1) % VN_SHELF_COLORS.length] : "#6b5f55");
+const vnShort = r => V.shelfShort[r.shelfNo] || `Полка ${r.shelfNo}`;
+const onVinyl = () => S.tab === "vinyl" && !S.stack.length;
+function vnPlural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
+// ---------- данные ----------
+function vnParseBpm(s) {
+  const m = String(s || "").match(/(\d+)\D+(\d+)/);
+  if (m) return [Number(m[1]), Number(m[2])];
+  const one = String(s || "").match(/\d+/);
+  return one ? [Number(one[0]), Number(one[0])] : null;
+}
+function vnPrep(list) {
+  const names = {};
+  list.forEach(r => { if (r.shelf && !names[r.shelfNo]) names[r.shelfNo] = r.shelf; });
+  V.shelfColor = {}; V.shelfShort = {};
+  Object.entries(names).forEach(([no, name]) => {
+    const hit = VN_NAMED_COLORS.find(([rx]) => rx.test(name));
+    if (hit) { V.shelfColor[no] = hit[1]; V.shelfShort[no] = name.split(/\s+[—-]\s+/)[0]; }
+  });
+  return list.filter(r => r.artist || r.album).map((r, i) => {
+    const bpm = vnParseBpm(r.bpm), shelfName = r.shelf || names[r.shelfNo] || "Без полки";
+    return { ...r, id: i, shelf: shelfName, bpmMin: bpm && bpm[0], bpmMax: bpm && bpm[1],
+      tags: String(r.genre || "").split("/").map(t => t.trim()).filter(Boolean),
+      hay: `${r.artist} ${r.album} ${r.genre} ${r.year || ""} ${shelfName}`.toLowerCase().replace(/ё/g, "е"),
+      unsure: /уточнить|\?/.test(`${r.artist}${r.album}`), hidden: !!r.hidden };
+  });
+}
+/** Принять данные: открытые пластинки — в кэш телефона (вызывает renderVinyl), скрытая полка админа — только в памяти. */
+function vnSet(d) {
+  V.raw = d.records || []; V.hidden = (d.hidden || []).map(r => ({ ...r, hidden: true }));
+  V.staff = !!d.staff; V.admin = !!d.admin;
+  V.records = vnPrep(V.raw.concat(V.hidden));
+  V.byKey = new Map(V.records.map(r => [vnKey(r), r]));
+  const map = new Map();
+  V.records.forEach(r => { if (!map.has(r.shelfNo)) map.set(r.shelfNo, { no: r.shelfNo, name: r.shelf, count: 0 }); map.get(r.shelfNo).count++; });
+  V.shelves = [...map.values()].sort((a, b) => a.no - b.no);
+  if (V.shelf && !map.has(V.shelf)) V.shelf = 0;
+  V.sig = JSON.stringify([V.raw, V.hidden, V.staff, V.admin]);
+}
+const vnStore = d => LS.set("vinyl", { records: d.records, staff: d.staff, admin: d.admin });
+/** Заранее подгрузить каталог в кэш телефона — вкладка откроется сразу. */
+async function vnPrefetch() { try { vnStore(await api("vinyl")); } catch (e) {} }
+async function vnFallback() {
+  const r = await fetch("vinyl/vinyl.json");
+  return { records: await r.json(), hidden: [], staff: false, admin: false };
+}
+/** Обложки и избранное — один раз за запуск. */
+function vnPreload() {
+  if (!V.pre) V.pre = Promise.all([
+    fetch("vinyl/covers.json").then(r => r.json()).catch(() => ({})).then(c => { V.covers = c || {}; }),
+    vnLoadFavs(),
+  ]);
+  return V.pre;
+}
+
+// ---------- избранное ----------
+// Хранится в облаке Telegram (видно на всех устройствах) и дублируется на телефоне.
+const VN_CLOUD = tg && tg.CloudStorage && tg.isVersionAtLeast && tg.isVersionAtLeast("6.9") ? tg.CloudStorage : null;
+function vnFavId(r) {
+  let x = 5381;
+  const s = vnKey(r);
+  for (let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) >>> 0;
+  return x.toString(36);
+}
+const vnIsFav = r => V.favs.includes(vnFavId(r));
+function vnLoadFavs() {
+  V.favs = LS.get("vfavs") || [];
+  if (!VN_CLOUD) return Promise.resolve();
+  return new Promise(resolve => {
+    try {
+      VN_CLOUD.getItem("favs", (err, val) => {
+        if (!err && val) { V.favs = [...new Set([...V.favs, ...val.split(",").filter(Boolean)])]; LS.set("vfavs", V.favs); }
+        resolve();
+      });
+    } catch (e) { resolve(); }
+  });
+}
+function vnToggleFav(r) {
+  const id = vnFavId(r), on = !V.favs.includes(id);
+  V.favs = on ? [id, ...V.favs] : V.favs.filter(x => x !== id);
+  LS.set("vfavs", V.favs);
+  if (VN_CLOUD) { try { VN_CLOUD.setItem("favs", V.favs.join(",").slice(0, 4000)); } catch (e) {} }
+  haptic(on ? "medium" : "light");
+  return on;
+}
+
+// ---------- обложки ----------
+const vnLive = LS.get("vlive") || {};
+const vnPending = new Map();
+const vnCoverUrl = r => (V.covers || {})[vnKey(r)] || vnLive[vnKey(r)] || "";
+/** Обложки новых пластинок ищем в iTunes и запоминаем на телефоне. */
+async function vnLookup(r) {
+  const k = vnKey(r);
+  if (k in (V.covers || {}) || k in vnLive || r.unsure) return "";
+  if (vnPending.has(k)) return vnPending.get(k);
+  const p = (async () => {
+    try {
+      const term = encodeURIComponent(`${r.artist} ${r.album.replace(/\(.*?\)/g, "")}`);
+      const d = await (await fetch(`https://itunes.apple.com/search?term=${term}&entity=album&limit=5`)).json();
+      const a = r.artist.toLowerCase();
+      const hit = (d.results || []).find(x => (x.artistName || "").toLowerCase().includes(a.split(" ")[0]));
+      const url = hit ? hit.artworkUrl100.replace("100x100bb", "600x600bb") : "";
+      vnLive[k] = url; LS.set("vlive", vnLive);
+      return url;
+    } catch (e) { return ""; }
+  })();
+  vnPending.set(k, p);
+  return p;
+}
+function vnCover(r, year) {
+  const url = vnCoverUrl(r), name = (r.artist || "?").replace(/^the\s+/i, "").slice(0, 10);
+  return `<div class="vn-cover${vnIsFav(r) ? " fav" : ""}" style="--c:${vnCol(r.shelfNo)}" data-key="${h(vnKey(r))}"><i class="vn-heart"></i>
+    <div class="vn-ph"><span>${h(name)}</span></div>${url ? `<img src="${h(url)}" alt="" loading="lazy" decoding="async">` : ""}
+    ${year && r.year ? `<span class="vn-year">${h(r.year)}</span>` : ""}</div>`;
+}
+function vnWire(root) {
+  root.querySelectorAll(".vn-cover img").forEach(img => {
+    if (img.complete && img.naturalWidth) img.classList.add("loaded");
+    img.addEventListener("load", () => img.classList.add("loaded"), { once: true });
+    img.addEventListener("error", () => img.remove(), { once: true });
+  });
+  const missing = [...root.querySelectorAll(".vn-cover:not(:has(img))")];
+  if (!missing.length || !("IntersectionObserver" in window)) return;
+  const io = new IntersectionObserver(entries => entries.forEach(async en => {
+    if (!en.isIntersecting) return;
+    io.unobserve(en.target);
+    const r = V.byKey.get(en.target.dataset.key);
+    if (!r) return;
+    const url = await vnLookup(r);
+    if (url && !en.target.querySelector("img")) {
+      const img = new Image();
+      img.alt = "";
+      img.onload = () => img.classList.add("loaded");
+      img.src = url;
+      en.target.insertBefore(img, en.target.querySelector(".vn-year"));
+    }
+  }), { rootMargin: "200px" });
+  missing.forEach(el => io.observe(el));
+}
+
+// ---------- экран ----------
+async function renderVinyl() {
+  setHead("Винил", "");
+  const tok = ++V.tok, cached = LS.get("vinyl");
+  if (!V.records.length && cached) vnSet(cached);
+  if (V.records.length) {
+    vnDraw();
+    if (!V.covers) vnPreload().then(() => { if (tok === V.tok && onVinyl()) vnBody(); });  // обложки доехали — перерисовать
+  } else { loading(); await vnPreload(); if (tok !== V.tok) return; }
+  const sig = V.sig;
+  let d, ok = true;
+  try { d = await api("vinyl"); }
+  catch (e) {
+    if (tok !== V.tok) return;
+    if (V.records.length) { toast("Не обновилось: " + e.message); return; }
+    try { d = await vnFallback(); ok = false; } catch (e2) { return fail(e); }
+    toast("Каталог не обновился, показываю запасной");
+  }
+  if (ok) vnStore(d);
+  vnSet(d);
+  if (tok === V.tok && onVinyl() && (V.sig !== sig || !$("#vnBody"))) vnDraw();
+}
+/** Рамка экрана: переключатель разделов и тело выбранного раздела. */
+function vnDraw() {
+  if (V.sec === "bar" && !V.staff) V.sec = "cat";
+  const n = V.favs.length;
+  const secs = [["cat", "Каталог"], ["pick", "Что поставить"], ["favs", n ? `♡ ${n}` : "♡"]].concat(V.staff ? [["bar", "Бар"]] : []);
+  setHead("Винил", `${V.records.length} ${vnPlural(V.records.length, "пластинка", "пластинки", "пластинок")} на ${V.shelves.length} ${vnPlural(V.shelves.length, "полке", "полках", "полках")}`);
+  view.innerHTML = `<div class="seg vn-seg">${secs.map(([k, t]) => `<button data-act="vnSec" data-s="${k}" class="${V.sec === k ? "on" : ""}">${t}</button>`).join("")}</div><div id="vnBody"></div>`;
+  vnBody();
+}
+function vnBody() {
+  const box = $("#vnBody");
+  if (!box) return;
+  if (V.sec === "cat") vnCatalog(box);
+  else if (V.sec === "pick") vnPick(box);
+  else if (V.sec === "favs") vnFavs(box);
+  else { vnBarDraw(box); vnBarTimer(); }
+}
+ACT.vnSec = ds => {
+  V.sec = ds.s;
+  document.querySelectorAll(".vn-seg button").forEach(b => b.classList.toggle("on", b.dataset.s === V.sec));
+  vnBody();
+};
+
+// ---------- каталог ----------
+function vnCatalog(box) {
+  const decades = [...new Set(V.records.filter(r => r.year).map(r => Math.floor(r.year / 10) * 10))].sort();
+  const opt = (v, t, cur) => `<option value="${h(v)}" ${String(cur) === String(v) ? "selected" : ""}>${h(t)}</option>`;
+  box.innerHTML = `<input class="search" id="vnq" type="search" placeholder="Исполнитель, альбом, жанр" autocomplete="off" enterkeyhint="search" value="${h(V.q)}">
+    <div class="chips" id="vnShelves"><button class="chip ${V.shelf ? "" : "on"}" data-act="vnShelf" data-n="0">Все <span class="num muted">${V.records.length}</span></button>${V.shelves.map(s =>
+      `<button class="chip ${V.shelf === s.no ? "on" : ""}" data-act="vnShelf" data-n="${s.no}"><i class="vn-dot" style="background:${vnCol(s.no)}"></i>${h(s.name)} <span class="num muted">${s.count}</span></button>`).join("")}</div>
+    <div class="vn-filters">
+      <select class="f" id="vnDecade" aria-label="Десятилетие">${opt("", "Все годы", V.decade)}${decades.map(d => opt(d, d + "-е", V.decade)).join("")}</select>
+      <select class="f" id="vnTempo" aria-label="Темп">${opt("", "Любой темп", V.tempo)}${opt("slow", "Медленно · до 95", V.tempo)}${opt("mid", "Средне · 95–120", V.tempo)}${opt("fast", "Быстро · 120+", V.tempo)}</select>
+      <select class="f" id="vnSort" aria-label="Сортировка">${opt("shelf", "По полкам", V.sort)}${opt("year", "По году", V.sort)}${opt("artist", "А–Я", V.sort)}</select></div>
+    <div id="vnGrid"></div>`;
+  let t;
+  $("#vnq").addEventListener("input", e => { clearTimeout(t); t = setTimeout(() => { V.q = e.target.value; vnGrid(); }, 120); });
+  $("#vnq").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
+  $("#vnDecade").addEventListener("change", e => { V.decade = e.target.value; vnGrid(); });
+  $("#vnTempo").addEventListener("change", e => { V.tempo = e.target.value; vnGrid(); });
+  $("#vnSort").addEventListener("change", e => { V.sort = e.target.value; vnGrid(); });
+  vnGrid();
+}
+ACT.vnShelf = (ds, el) => {
+  V.shelf = Number(ds.n);
+  document.querySelectorAll("#vnShelves .chip").forEach(c => c.classList.toggle("on", c === el));
+  el.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+  vnGrid();
+};
+function vnTempoOk(r, t) {
+  if (!t) return true;
+  if (r.bpmMin == null) return false;
+  const m = (r.bpmMin + r.bpmMax) / 2;
+  return t === "slow" ? m < 95 : t === "mid" ? m >= 95 && m <= 120 : m > 120;
+}
+function vnFiltered() {
+  const words = norm(V.q).split(/\s+/).filter(Boolean);
+  let list = V.records.filter(r => (!V.shelf || r.shelfNo === V.shelf)
+    && (!V.decade || (r.year && Math.floor(r.year / 10) * 10 === Number(V.decade)))
+    && vnTempoOk(r, V.tempo) && words.every(w => r.hay.includes(w)));
+  const byArtist = (a, b) => a.artist.replace(/^the\s+/i, "").localeCompare(b.artist.replace(/^the\s+/i, ""), "ru");
+  if (V.sort === "year") list = list.slice().sort((a, b) => (a.year || 9999) - (b.year || 9999) || byArtist(a, b));
+  else if (V.sort === "artist") list = list.slice().sort(byArtist);
+  return list;
+}
+function vnRec(r, year = true) {
+  return `<button class="vn-rec" data-act="vnOpen" data-id="${r.id}">${vnCover(r, year)}<div class="t">${h(r.album)}</div><div class="a">${h(r.artist)}</div></button>`;
+}
+function vnGrid() {
+  const list = vnFiltered(), box = $("#vnGrid");
+  if (!box) return;
+  if (!list.length) { box.innerHTML = empty("🔎", "Ничего не нашлось. Попробуй убрать фильтры."); return; }
+  const grouped = V.sort === "shelf" && !V.shelf;
+  let html = grouped ? "" : `<div class="vn-grid">`, last = null;
+  list.forEach(r => {
+    if (grouped && r.shelfNo !== last) {
+      if (last !== null) html += "</div>";
+      last = r.shelfNo;
+      html += `<div class="vn-shelf" style="--c:${vnCol(r.shelfNo)}">${h(r.shelf)}</div><div class="vn-grid">`;
+    }
+    html += vnRec(r);
+  });
+  box.innerHTML = html + "</div>";
+  vnWire(box);
+}
+
+// ---------- карточка пластинки ----------
+ACT.vnOpen = ds => { const r = V.records.find(x => x.id === Number(ds.id)); if (r) push(() => vnDetail(r)); };
+function vnSimilar(r) {
+  const mine = new Set(r.tags.map(t => t.toLowerCase()));
+  return V.records.filter(x => x.id !== r.id).map(x => {
+    let s = x.tags.reduce((n, t) => n + (mine.has(t.toLowerCase()) ? 2 : 0), 0);
+    if (x.shelfNo === r.shelfNo) s += 0.5;
+    if (x.artist === r.artist) s += 1;
+    if (r.bpmMin != null && x.bpmMin != null && Math.abs((x.bpmMin + x.bpmMax) - (r.bpmMin + r.bpmMax)) < 30) s += 0.5;
+    return [x, s];
+  }).filter(([, s]) => s >= 2).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([x]) => x);
+}
+function vnFavBtn(r) {
+  const on = vnIsFav(r);
+  return `<button class="btn ${on ? "" : "ghost"}" data-act="vnFav" data-id="${r.id}">${on ? "♥ В избранном" : "♡ В избранное"}</button>`;
+}
+function vnDetail(r) {
+  setHead(r.album, r.artist);
+  const sim = vnSimilar(r);
+  view.innerHTML = `<div class="card"><div class="vn-big">${vnCover(r)}</div>
+    <div class="kpis"><div><small>Год</small><b>${h(r.year || "—")}</b></div><div><small>BPM</small><b>${h(r.bpm || "—")}</b></div>
+      <div><small>Полка</small><b>${r.shelfNo ? h(vnShort(r)) : "—"}</b></div></div>
+    <div class="vn-tags"><span class="tag" style="box-shadow:inset 0 0 0 1.5px ${vnCol(r.shelfNo)}">📦 ${h(r.shelf)}</span>
+      ${r.tags.map(t => `<button class="chip" data-act="vnTag" data-t="${h(t)}">${h(t)}</button>`).join("")}</div>
+    <div id="vnFavBox">${vnFavBtn(r)}</div></div>
+    ${sim.length ? `<div class="card"><h2>Похожее на полках</h2><div class="vn-row">${sim.map(x => vnRec(x, false)).join("")}</div></div>` : ""}`;
+  vnWire(view);
+}
+ACT.vnFav = ds => {
+  const r = V.records.find(x => x.id === Number(ds.id));
+  if (!r) return;
+  const on = vnToggleFav(r);
+  $("#vnFavBox").innerHTML = vnFavBtn(r);
+  toast(on ? "Добавил в избранное" : "Убрал из избранного");
+};
+/** Жанр на карточке — быстрый поиск по нему в каталоге. */
+ACT.vnTag = ds => { V.q = ds.t; V.shelf = 0; V.decade = ""; V.tempo = ""; V.sec = "cat"; go("vinyl"); };
+
+// ---------- что поставить ----------
+const vnHas = (r, re) => re.test(`${r.genre} ${r.album} ${r.shelf}`);
+const vnMid = r => (r.bpmMin != null ? (r.bpmMin + r.bpmMax) / 2 : null);
+const VN_MOODS = [
+  { id: "calm", e: "☕", name: "Тихий фон", hint: "Разговоры, день, мягко", why: "спокойно и не мешает разговору",
+    test: r => vnMid(r) != null && vnMid(r) <= 105 && !vnHas(r, /metal|punk|hard rock|grunge|metalcore/i) && vnHas(r, /ambient|jazz|soul|city pop|folk|chanson|downtempo|lo-fi|acoustic|singer|bolero|minimal|new age|neo-soul|smooth/i) },
+  { id: "dinner", e: "🍷", name: "Под ужин", hint: "Тепло, бархатно, со вкусом", why: "тёплый звук под бокал",
+    test: r => vnMid(r) != null && vnMid(r) <= 118 && vnHas(r, /jazz|soul|chanson|city pop|bolero|latin|flamenco|smooth|r&b|art pop|soft rock|aor/i) && !vnHas(r, /hip-hop|rap|metal/i) },
+  { id: "drive", e: "🔥", name: "Раскачать зал", hint: "Гитары, драйв, громко", why: "драйв и гитары",
+    test: r => vnMid(r) != null && vnMid(r) >= 112 && vnHas(r, /rock|punk|garage|britpop|mod|blues rock|ska/i) && !vnHas(r, /soft rock/i) },
+  { id: "dance", e: "🪩", name: "Танцпол", hint: "Диско, фанк, хаус", why: "ровный танцевальный грув",
+    test: r => vnMid(r) != null && vnMid(r) >= 105 && vnHas(r, /disco|funk|house|dance|eurodisco|eurobeat|synth-pop|techno|garage|italo|balearic|electropop/i) },
+  { id: "retro", e: "📻", name: "Ностальгия", hint: "Мелодия, Балкантон, эстрада", why: "тот самый винил из детства",
+    test: r => vnHas(r, /мелодия|сов\.|balkanton|эстрад|schlager|бард|chanson|scandinavian|чешск/i) || (r.year && r.year < 1972 && !vnHas(r, /metal|hard rock/i)) },
+  { id: "odd", e: "🌀", name: "Удиви меня", hint: "Странное и редкое", why: "нечасто такое услышишь",
+    test: r => vnHas(r, /experimental|avant|idm|minimalism|percussive|electroacoustic|city pop|japanese|afrobeat|shoegaze|contemporary|film score/i) },
+  { id: "hiphop", e: "🎤", name: "Хип-хоп вечер", hint: "Бит, рэп, нео-соул", why: "качает головой весь зал",
+    test: r => vnHas(r, /hip-hop|rap|trip-hop|хип-хоп/i) },
+  { id: "any", e: "🎲", name: "Наугад", hint: "Пусть решит судьба", why: "просто повезло", test: () => true },
+];
+function vnShuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function vnPick(box) {
+  box.innerHTML = `<div class="muted small" style="margin:0 4px 8px">Выбери настроение, а мы подберём три пластинки с полок.</div>
+    <div class="mtiles">${VN_MOODS.map(m => `<button class="mtile${V.mood === m.id ? " qdef" : ""}" data-act="vnMood" data-m="${m.id}"><span class="mtile-ic" aria-hidden="true">${m.e}</span><b>${m.name}</b><small>${m.hint}</small></button>`).join("")}</div>
+    <div id="vnPickRes"></div>`;
+  vnPickRes();
+}
+function vnPickRes() {
+  const box = $("#vnPickRes");
+  if (!box || !V.mood) return;
+  const m = VN_MOODS.find(x => x.id === V.mood);
+  const pool = vnShuffle(V.records.filter(r => !r.unsure && !r.hidden && m.test(r))), out = [], artists = new Set();
+  for (const r of pool) {
+    if (artists.has(r.artist)) continue;
+    artists.add(r.artist); out.push(r);
+    if (out.length === 3) break;
+  }
+  box.innerHTML = `<div class="row between" style="margin:18px 4px 8px"><b style="font-size:17px">${m.e} ${m.name}</b><button class="btn sm ghost" data-act="vnReroll">Ещё варианты ↻</button></div>
+    <div class="card" style="padding:0">${out.length ? `<div class="list" style="margin:0">${out.map(r => `<div class="item tap vn-pick" data-act="vnOpen" data-id="${r.id}">${vnCover(r)}
+      <div class="grow"><div class="t">${h(r.album)}</div><div class="s">${h(r.artist)}${r.year ? " · " + h(r.year) : ""}</div>
+      <div class="s" style="color:var(--accent)">${r.bpm ? h(r.bpm) + " BPM · " : ""}${m.why}</div><div class="s">📦 ${h(r.shelf)}</div></div></div>`).join("")}</div>`
+      : empty("🤷", "Под это настроение пока ничего нет")}</div>
+    <div class="muted small" style="text-align:center">Подходит ${pool.length} из ${V.records.length} пластинок</div>`;
+  vnWire(box);
+}
+ACT.vnMood = ds => {
+  V.mood = ds.m;
+  document.querySelectorAll("#vnBody .mtile").forEach(b => b.classList.toggle("qdef", b.dataset.m === V.mood));
+  vnPickRes();
+  const res = $("#vnPickRes"); if (res) res.scrollIntoView({ behavior: "smooth", block: "start" });
+};
+ACT.vnReroll = () => vnPickRes();
+
+// ---------- избранное ----------
+function vnFavs(box) {
+  const byId = new Map(V.records.map(r => [vnFavId(r), r]));
+  const list = V.favs.map(id => byId.get(id)).filter(Boolean);
+  box.innerHTML = list.length
+    ? `<div class="muted small" style="margin:0 4px 8px">${list.length} ${vnPlural(list.length, "пластинка", "пластинки", "пластинок")}. Сохраняется в твоём Telegram.</div><div class="vn-grid">${list.map(r => vnRec(r)).join("")}</div>`
+    : `<div class="card">${empty("♡", "Нажми ♡ в карточке пластинки, и она появится здесь. Можно показать список бармену или вернуться к ней в следующий раз.")}
+      <button class="btn ghost" data-act="vnSec" data-s="cat">Открыть каталог</button></div>`;
+  vnWire(box);
+}
+
+// ---------- бар: что поставить сейчас (только сотрудникам) ----------
+// Время смены: всё до 6 утра считается продолжением вчерашнего вечера.
+const VN_SLOTS = [
+  { id: "day", from: 6, to: 16, icon: "☀️", name: "День",
+    tip: "Фон для разговоров и обеда. Негромко и мягко, без резкого вокала.",
+    bpm: [70, 105],
+    like: /jazz|soul|city pop|bossa|folk|acoustic|smooth|ambient|downtempo|lo-fi|chanson|bolero|latin|singer|neo-soul|soft rock|aor|flamenco|new age|dream pop/i,
+    avoid: /metal|punk|hard rock|grunge|techno|metalcore|industrial|rap|big room|eurodisco/i },
+  { id: "after", from: 16, to: 19, icon: "🌇", name: "После работы",
+    tip: "Люди приходят выдохнуть. Тёплый грув, средний темп.",
+    bpm: [85, 115],
+    like: /soul|funk|city pop|neo-soul|r&b|soft rock|aor|indie|jazz|art pop|dream pop|psychedelic pop|britpop|folk rock|bossa|balearic/i,
+    avoid: /metal|punk|techno|metalcore|industrial|big room|ambient|experimental/i },
+  { id: "evening", from: 19, to: 22, icon: "🍷", name: "Вечер",
+    tip: "Зал заполняется. Узнаваемые альбомы, классика рока и соула, грув.",
+    bpm: [95, 125],
+    like: /funk|soul|disco|rock|synth-pop|new wave|art rock|britpop|r&b|city pop|psychedelic|glam|mod|blues/i,
+    avoid: /ambient|experimental|metalcore|minimal|new age|бард|electroacoustic/i },
+  { id: "peak", from: 22, to: 25, icon: "🔥", name: "Пик",
+    tip: "Самое людное время. Энергия и ритм, можно громче.",
+    bpm: [110, 140],
+    like: /disco|funk|house|dance|rock|britpop|garage|punk|hip-hop|eurodisco|italo|electro|synth-pop|big beat|mod|glam|eurobeat|ska/i,
+    avoid: /ambient|chanson|folk|бард|experimental|new age|minimalism|soft rock|bolero|smooth/i },
+  { id: "late", from: 25, to: 27, icon: "🌙", name: "Глубокая ночь",
+    tip: "Остались свои. Электроника, хип-хоп, гипнотичный грув.",
+    bpm: [95, 130],
+    like: /house|techno|electronic|idm|minimal|trip-hop|hip-hop|deep|balearic|psychedelic|garage|neo-soul|alternative|industrial|rap/i,
+    avoid: /chanson|эстрад|schlager|bolero|folk|soft rock|aor/i },
+  { id: "close", from: 27, to: 30, icon: "🕯", name: "Закрытие",
+    tip: "Сбавляем обороты. Медленно и тихо, подводим к закрытию.",
+    bpm: [60, 100],
+    like: /ambient|downtempo|jazz|soul|lo-fi|chill|acoustic|minimalism|new age|dream pop|neo-soul|trip-hop|singer|electroacoustic/i,
+    avoid: /punk|metal|disco|house|eurodisco|techno|big room|hard rock|dance/i },
+];
+const VN_CROWD = { quiet: { label: "Тихо", shift: -12 }, normal: { label: "Нормально", shift: 0 }, packed: { label: "Битком", shift: 10 } };
+const VN_DAYS = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
+const VN_PLAYED_TTL = 10 * 3600 * 1000;
+const VB = { slot: null, crowd: LS.get("vcrowd") || "normal", manual: false };
+
+function vnShiftClock(d = new Date()) {
+  let hr = d.getHours() + d.getMinutes() / 60;
+  const day = new Date(d);
+  if (hr < 6) { hr += 24; day.setDate(day.getDate() - 1); }
+  return { h: hr, day };
+}
+function vnCurrentSlot() { const { h: hr } = vnShiftClock(); return VN_SLOTS.find(s => hr >= s.from && hr < s.to) || VN_SLOTS[0]; }
+function vnPlayed() {
+  const now = Date.now(), m = LS.get("vplayed") || {};
+  Object.keys(m).forEach(k => { if (now - m[k] > VN_PLAYED_TTL) delete m[k]; });
+  return m;
+}
+function vnSeeded(str) { // стабильный «случай» на час: список не скачет при каждом открытии
+  let x = 2166136261;
+  for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); }
+  return ((x >>> 0) % 1000) / 1000;
+}
+function vnSlotRange(slot) {
+  const { day } = vnShiftClock();
+  const weekend = slot.from >= 19 && (day.getDay() === 5 || day.getDay() === 6);
+  const s = VN_CROWD[VB.crowd].shift + (weekend ? 5 : 0);
+  return [slot.bpm[0] + s, slot.bpm[1] + s, weekend];
+}
+function vnScore(r, slot, lo, hi) {
+  const text = `${r.genre} ${r.album}`;
+  const likes = (text.match(new RegExp(slot.like.source, "gi")) || []).length;
+  let s = Math.min(likes, 3) * 2;
+  if (slot.avoid.test(text)) s -= 6;
+  const m = vnMid(r);
+  if (m != null) {
+    if (m >= lo && m <= hi) s += 3;
+    else s -= Math.min((m < lo ? lo - m : m - hi) / 8, 4);
+  }
+  return s;
+}
+function vnRecommend(slot) {
+  const [lo, hi] = vnSlotRange(slot), played = vnPlayed();
+  const hourSeed = `${new Date().toDateString()}|${new Date().getHours()}|${slot.id}|${VB.crowd}`;
+  const scored = V.records.filter(r => !r.unsure && !r.hidden)
+    .map(r => ({ r, s: vnScore(r, slot, lo, hi) + vnSeeded(hourSeed + vnKey(r)) * 1.5, played: !!played[vnKey(r)] }))
+    .filter(x => x.s > 2);
+  scored.sort((a, b) => b.s - a.s);
+  const out = [], artists = new Set();
+  for (const x of scored) {
+    if (x.played || artists.has(x.r.artist)) continue;
+    artists.add(x.r.artist); out.push(x.r);
+    if (out.length === 10) break;
+  }
+  return { list: out, lo, hi, playedCount: Object.keys(played).length };
+}
+const vnFmtH = x => `${String(x % 24).padStart(2, "0")}:00`;
+function vnBarDraw(box) {
+  if (!V.staff) return;
+  box = box || $("#vnBody");
+  if (!box) return;
+  if (!VB.manual) VB.slot = vnCurrentSlot().id;
+  const slot = VN_SLOTS.find(s => s.id === VB.slot), now = new Date(), { day } = vnShiftClock(now);
+  const { list, lo, hi, playedCount } = vnRecommend(slot), weekend = vnSlotRange(slot)[2];
+  const nowSlot = vnCurrentSlot(), nextSlot = VN_SLOTS[(VN_SLOTS.indexOf(nowSlot) + 1) % VN_SLOTS.length];
+  box.innerHTML = `<div class="card soft"><div class="muted small">${now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })} · ${VN_DAYS[day.getDay()]}${weekend ? " · выходной вечер" : ""}</div>
+      <div style="font-size:22px;font-weight:700;margin:4px 0 6px">${slot.icon} ${slot.name}${VB.manual ? ' <span class="tag">выбрано вручную</span>' : ""}</div>
+      <div>${slot.tip}</div>
+      <div class="muted small" style="margin-top:6px">Темп <b style="color:var(--text)">${lo}–${hi} BPM</b>${!VB.manual ? ` · с ${vnFmtH(nextSlot.from)} «${nextSlot.name}»` : ""}</div></div>
+    <div class="chips" id="vnSlots">${VN_SLOTS.map(s => `<button class="chip ${s.id === slot.id ? "on" : ""}" data-act="vnSlot" data-s="${s.id}">${s.icon} ${s.name}${s.id === nowSlot.id ? " · сейчас" : ""}</button>`).join("")}</div>
+    <div class="row" style="margin-bottom:10px"><span class="muted small">В зале:</span><div class="seg grow" style="margin:0">${Object.entries(VN_CROWD).map(([k, v]) =>
+      `<button class="${k === VB.crowd ? "on" : ""}" data-act="vnCrowd" data-c="${k}">${v.label}</button>`).join("")}</div></div>
+    ${list.length ? `<div class="card" style="padding:0"><div class="list" style="margin:0">${list.map((r, i) => `<div class="item">
+      <div class="item tap grow vn-pick" style="padding:0;border:0" data-act="vnOpen" data-id="${r.id}"><span class="muted small" style="width:16px;text-align:center">${i + 1}</span>${vnCover(r)}
+        <div class="grow"><div class="t ell">${h(r.album)}</div><div class="s ell">${h(r.artist)}</div>
+        <div class="s"><span class="tag" style="color:${vnCol(r.shelfNo)}">${h(vnShort(r))}</span> ${h(r.bpm || "—")}</div></div></div>
+      <button class="btn sm ghost vn-play" data-act="vnPlay" data-k="${h(vnKey(r))}" aria-label="Отметить: ставлю">▶</button></div>`).join("")}</div></div>`
+      : `<div class="card">${empty("🎶", "Под это время ничего не подобралось. Попробуй другую загруженность.")}</div>`}
+    <div class="muted small" style="text-align:center;margin-top:10px">${playedCount
+      ? `Уже играли за смену: ${playedCount}, они скрыты из подсказок. <span class="link" data-act="vnReset">Сбросить</span>`
+      : "Нажми ▶, когда ставишь пластинку: до конца смены она пропадёт из подсказок."}</div>`;
+  vnWire(box);
+  const sel = $("#vnSlots .on"); if (sel) sel.scrollIntoView({ inline: "center", block: "nearest" });
+}
+ACT.vnSlot = ds => { VB.slot = ds.s; VB.manual = ds.s !== vnCurrentSlot().id; vnBarDraw(); };
+ACT.vnCrowd = ds => { VB.crowd = ds.c; LS.set("vcrowd", VB.crowd); vnBarDraw(); };
+ACT.vnReset = () => { LS.set("vplayed", {}); vnBarDraw(); };
+ACT.vnPlay = ds => {
+  const m = vnPlayed();
+  m[ds.k] = Date.now();
+  LS.set("vplayed", m);
+  haptic("medium");
+  const r = V.byKey.get(ds.k);
+  toast(r ? `Играет: ${r.artist} — ${r.album}` : "Отмечено");
+  vnBarDraw();
+};
+/** Пока открыт раздел «Бар», подсказки пересчитываются раз в минуту (время смены идёт). */
+function vnBarTimer() {
+  if (V.timer) return;
+  V.timer = setInterval(() => { if (onVinyl() && V.sec === "bar" && !VB.manual && !document.hidden) vnBarDraw(); }, 60000);
+}
+
 // ---------- старт ----------
 const TABS = {
-  home: ["🏠", "Главная"], schedule: ["📅", "График"], menu: ["🍽", "Меню"], more: ["☰", "Ещё"], bar: ["🍻", "Грязнульки"],
+  home: ["🏠", "Главная"], schedule: ["📅", "График"], menu: ["🍽", "Меню"], vinyl: ["🎵", "Винил"], more: ["☰", "Ещё"], bar: ["🍻", "Грязнульки"],
 };
+/** Посетитель — гостевой вход без одобрения владельца (только меню и винил); ВИП-гость — одобренный гость. */
+const isVisitor = () => !!(S.me && S.me.is_visitor);
+const isVip = () => !!(S.me && S.me.is_guest && !S.me.is_visitor);  // is_guest без флагов — кэш от старой версии, это ВИП
 function setTabs(list) {
   $("#tabs").innerHTML = list.map(t => `<button data-tab="${t}"><span class="ic">${TABS[t][0]}</span><span>${TABS[t][1]}</span></button>`).join("");
   $("#tabs").style.display = "";
 }
 function startUI() {
-  if (S.me.is_guest) {  // гость: «Бар» (чекин, кто здесь, счётчики) и «Меню»
-    setTabs(["bar", "menu"]);
+  // кнопка в сообщении бота открывает приложение с ?tab=bar (уведомления BusBro), QR винила — со startapp=vinyl
+  const start = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get("tab") || "";
+  S.menuMode = "bar";
+  if (isVisitor()) {  // посетитель: только «Меню» и «Винил»
+    const list = ["menu", "vinyl"];
+    setTabs(list);
     S.menuMode = "kitchen";
-    go("bar");
+    go(list.includes(start) ? start : "menu");
     return;
   }
-  setTabs(["home", "schedule", "menu", "more"]);
-  // кнопка в сообщении бота открывает приложение с ?tab=bar (уведомления BusBro)
-  const start = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get("tab") || "home";
+  if (isVip()) {  // ВИП-гость: «Грязнульки» (чекин, кто здесь, счётчики), «Меню» и «Винил»
+    const list = ["bar", "menu", "vinyl"];
+    setTabs(list);
+    S.menuMode = "kitchen";
+    go(list.includes(start) ? start : "bar");
+    return;
+  }
+  const list = ["home", "schedule", "menu", "vinyl", "more"];
+  setTabs(list);
   if (start === "bar") { go("home"); push(renderBar); return; }
-  go(["home", "schedule", "menu", "more"].includes(start) ? start : "home");
+  go(list.includes(start) ? start : "home");
 }
 
 /** Заранее подгружаем другие вкладки в кэш, чтобы они открывались мгновенно. */
 function prefetch() {
+  if (S.tab !== "vinyl") setTimeout(() => vnPrefetch(), 800);  // вкладку винила открыли сразу — она сама подгрузит
   if (S.me.is_guest) return;
   setTimeout(async () => {
     const jobs = [["sch0", "schedule", { offset: 0 }], ["menu", "menu", {}]];
@@ -1935,7 +2453,7 @@ function prefetch() {
     return;
   }
   S.booting = false;
-  const roleChanged = !cachedMe || cachedMe.is_guest !== boot.me.is_guest;
+  const roleChanged = !cachedMe || !!cachedMe.is_guest !== !!boot.me.is_guest || !!cachedMe.is_visitor !== !!boot.me.is_visitor || !!cachedMe.is_vip !== !!boot.me.is_vip;
   S.me = boot.me;
   LS.set("me", boot.me);
   if (boot.dashboard) LS.set("dash", boot.dashboard);
