@@ -1928,7 +1928,7 @@ function vnPrep(list) {
       unsure: /уточнить|\?/.test(`${r.artist}${r.album}`), hidden: !!r.hidden };
   });
 }
-/** Принять данные: открытые пластинки — в кэш телефона (вызывает renderVinyl), скрытая полка админа — только в памяти. */
+/** Принять данные каталога (с сервера или из кэша телефона). */
 function vnSet(d) {
   V.raw = d.records || []; V.hidden = (d.hidden || []).map(r => ({ ...r, hidden: true }));
   V.staff = !!d.staff; V.admin = !!d.admin;
@@ -1940,7 +1940,8 @@ function vnSet(d) {
   if (V.shelf && !map.has(V.shelf)) V.shelf = 0;
   V.sig = JSON.stringify([V.raw, V.hidden, V.staff, V.admin]);
 }
-const vnStore = d => LS.set("vinyl", { records: d.records, staff: d.staff, admin: d.admin });
+// весь каталог (и скрытая полка — её сервер отдаёт только тем, кого пустил владелец) — в кэш телефона: вкладка открывается сразу целиком
+const vnStore = d => LS.set("vinyl", { records: d.records, hidden: d.hidden || [], staff: d.staff, admin: d.admin });
 /** Заранее подгрузить каталог в кэш телефона — вкладка откроется сразу. */
 async function vnPrefetch() { try { vnStore(await api("vinyl")); } catch (e) {} }
 async function vnFallback() {
