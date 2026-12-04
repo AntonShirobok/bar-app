@@ -31,6 +31,18 @@ const MGEN = ["января", "февраля", "марта", "апреля", "�
 const S = { me: null, tab: "home", tk: null, stack: [], sched: { offset: 0, day: null }, menuMode: "bar",
             money: { offset: 0, week: 0 }, tkf: { sheet: 0, q: "", pf: false }, stockAll: false, alFilter: new Set() };
 
+/** Настройки заведения с сервера (S.me.cfg). Нет cfg (старый сервер) — всё как у Bus. */
+const CFG_DEFAULT = {
+  bar_name: "Bus", modules: {}, checkin_title: "Грязнульки", friends_title: "BusBro",
+  counters: [{ key: "highball", title: "Хайболов выпито", icon: "🥃" }, { key: "champagne", title: "Шампейн шауэров", icon: "🍾" }],
+  guest_role: "ВИП-гость", bar_roles: [], waiter_roles: [], closes_at: 1,
+};
+function cfg() { const c = (S.me && S.me.cfg) || {}; return { ...CFG_DEFAULT, ...c, modules: { ...CFG_DEFAULT.modules, ...(c.modules || {}) } }; }
+const mod = k => cfg().modules[k] !== false;
+/** Как называть гостевую роль коротко («В ВИП») и во множественном числе («ВИП-гости»). */
+const guestShort = () => cfg().guest_role === "ВИП-гость" ? "ВИП" : "гости";
+const guestPlural = () => cfg().guest_role === "ВИП-гость" ? "ВИП-гости" : cfg().guest_role;
+
 // ---------- утилиты ----------
 function h(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function fmt(x) {
@@ -197,6 +209,8 @@ function drawHome(d) {
       <div class="small">${hrs(n.hours)} ч${n.station ? ` · точка ${h(n.station)}` : ""}</div></div>
       ${team.length ? `<div class="ava-row">${team.slice(0, 4).map(t => `<span class="ava-s" title="${h(t)}">${h(initialsOf(t))}</span>`).join("")}
         <span class="small">${team.length > 4 ? `и ещё ${team.length - 4}` : "с тобой"}</span></div>` : ""}</div>`;
+  } else if (!mod("schedule")) {
+    // график выключен — карточки смены нет
   } else if (S.me.schedule_name) {
     html += `<div class="card">${empty("🌴", "Ближайших смен в графике нет")}</div>`;
   } else {
@@ -239,16 +253,16 @@ function drawHome(d) {
   // 4. быстрые действия
   const qa = [];
   if (d.waiter) qa.push(`<div class="card tapcard qa" data-act="wDay"><span class="qa-ic">💵</span><b>Чаевые за смену</b><small class="muted">и время, если не как в графике</small></div>`);
-  if (S.me.can_hours) qa.push(`<div class="card tapcard qa" data-act="hoursForm"><span class="qa-ic">🕒</span><b>Записать часы</b><small class="muted">за смену</small></div>`);
-  if (d.stock_to_make !== undefined && S.me.role === "бармен") qa.push(`<div class="card tapcard qa" data-act="openStock"><span class="qa-ic">🧪</span><b>Заготовки</b>
+  if (S.me.can_hours && mod("hours")) qa.push(`<div class="card tapcard qa" data-act="hoursForm"><span class="qa-ic">🕒</span><b>Записать часы</b><small class="muted">за смену</small></div>`);
+  if (d.stock_to_make !== undefined && mod("stock") && S.me.role === "бармен") qa.push(`<div class="card tapcard qa" data-act="openStock"><span class="qa-ic">🧪</span><b>Заготовки</b>
     <small style="color:${d.stock_to_make ? "var(--warn)" : "var(--ok)"}">${d.stock_to_make ? `нужно ${d.stock_to_make} поз.` : "всё есть"}</small></div>`);
   if (qa.length) html += `<div class="qa-grid ${qa.length === 1 ? "one" : ""}">${qa.join("")}</div>`;
 
   // 5. бар сейчас — одной строкой
-  if (d.bar) {
-    const titles = d.bar.counter_titles || [{ key: "highball", icon: "🥃" }, { key: "champagne", icon: "🍾" }];
-    html += `<div class="card tapcard row between" data-act="openBar"><div><div class="small muted">Грязнульки · отметились ${d.bar.total}</div>
-      <div style="font-weight:600">${titles.map(t => `${t.icon} ${(d.bar.counters[t.key] || 0).toLocaleString("ru-RU")}`).join(" · ")}</div></div><span class="chev"></span></div>`;
+  if (d.bar && mod("checkin")) {
+    const titles = d.bar.counter_titles || cfg().counters, cn = d.bar.counters || {};
+    html += `<div class="card tapcard row between" data-act="openBar"><div><div class="small muted">${h(cfg().checkin_title)} · отметились ${d.bar.total}</div>
+      ${titles.length ? `<div style="font-weight:600">${titles.map(t => `${t.icon} ${(cn[t.key] || 0).toLocaleString("ru-RU")}`).join(" · ")}</div>` : ""}</div><span class="chev"></span></div>`;
   }
 
   // 6. кто сегодня
@@ -773,7 +787,7 @@ function orderText(si) {
     return l.pack === 1 && l.pack_unit ? `— ${l.name} — ${fmt(q)} ${l.pack_unit}` : `— ${l.name} × ${fmt(q)}`;
   }).filter(Boolean);
   if (!lines.length) return "";
-  return `${s.greet || "Здравствуйте! Заказ для бара Bus"}\n${lines.join("\n")}\n\nНа ${date}. Спасибо!`;
+  return `${s.greet || "Здравствуйте! Заказ для бара " + cfg().bar_name}\n${lines.join("\n")}\n\nНа ${date}. Спасибо!`;
 }
 function drawOrders() {
   const d = S.ord;
@@ -951,17 +965,17 @@ function renderMore() {
   const group = (title, tiles) => { tiles = tiles.filter(Boolean); return tiles.length ? `<div class="mgroup">${title}</div><div class="mtiles">${tiles.join("")}</div>` : ""; };
   let html = "";
   if (S.me.can_bar) html += group("Бар", [
-    tile("tk", "🍸", "Тех. карты", "поиск, ПФ, батч"),
-    tile("stock", "🧪", "Заготовки", "что сделать по стоку"),
-    tile("guest", "🎪", "Гостевая смена", "заказ и Excel")]);
+    mod("tk") && tile("tk", "🍸", "Тех. карты", "поиск, ПФ, батч"),
+    mod("stock") && tile("stock", "🧪", "Заготовки", "что сделать по стоку"),
+    mod("guestshift") && tile("guest", "🎪", "Гостевая смена", "заказ и Excel")]);
   html += group("Моё", [
-    S.me.can_hours && tile("myhours", "🕒", "Мои часы", "смены по дням"),
-    S.me.can_waiter && tile("waiter", "💵", "Смены и чаевые", "деньги за месяц"),
-    S.me.can_quiz && !quizBeta() && tile("quiz", "🎓", "Тесты", "меню, аллергены, стандарты"),
+    S.me.can_hours && mod("hours") && tile("myhours", "🕒", "Мои часы", "смены по дням"),
+    S.me.can_waiter && mod("waiters") && tile("waiter", "💵", "Смены и чаевые", "деньги за месяц"),
+    S.me.can_quiz && mod("quiz") && !quizBeta() && tile("quiz", "🎓", "Тесты", "меню, аллергены, стандарты"),
     tile("profile", "🙋", "Профиль", h(S.me.role || "роль не назначена"))]);
   html += group("Общее", [
-    tile("bar", "🍻", "Грязнульки", "кто сейчас в баре"),
-    tile("allergens", "🥜", "Аллергены", "фильтр «без…»"),
+    mod("checkin") && tile("bar", "🍻", h(cfg().checkin_title), "кто сейчас в баре"),
+    mod("menu") && tile("allergens", "🥜", "Аллергены", "фильтр «без…»"),
     S.me.is_owner && tile("admin", "🔐", "Админ", "люди, зарплаты"),
     devItems().length && tile("dev", "🚧", "В разработке", devItems().map(d => d.title).join(", "))]);
   html += `
@@ -982,9 +996,9 @@ ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0)
 const quizBeta = () => S.me.quiz_beta !== false;
 function devItems() {
   return [
-    S.me.can_quiz && quizBeta() && { s: "quiz", icon: "🎓", title: "Тесты", sub: "меню, аллергены, стандарты" },
-    S.me.is_owner && { s: "orders", icon: "🧾", title: "Заказ", sub: "поставщикам" },
-    S.me.is_owner && S.me.schedfill_beta !== false && { s: "schedfill", icon: "🗓", title: "Автозаполнение графика", sub: "пожелания и расстановка" },
+    S.me.can_quiz && mod("quiz") && quizBeta() && { s: "quiz", icon: "🎓", title: "Тесты", sub: "меню, аллергены, стандарты" },
+    S.me.is_owner && mod("orders") && { s: "orders", icon: "🧾", title: "Заказ", sub: "поставщикам" },
+    S.me.is_owner && mod("wishes") && S.me.schedfill_beta !== false && { s: "schedfill", icon: "🗓", title: "Автозаполнение графика", sub: "пожелания и расстановка" },
   ].filter(Boolean);
 }
 function renderDev() {
@@ -1130,7 +1144,7 @@ function nameCard() {
 ACT.nameEdit = () => {
   const box = $("#nameCard");
   if (!box) return;
-  box.innerHTML = `<div class="muted small" style="margin-bottom:6px">Так тебя видят в приложении (например, в «Грязнульках»). Ник в Telegram не меняется.</div>
+  box.innerHTML = `<div class="muted small" style="margin-bottom:6px">Так тебя видят в приложении (например, в «${h(cfg().checkin_title)}»). Ник в Telegram не меняется.</div>
     <div class="row"><input class="f" id="nameIn" maxlength="32" autocomplete="off" placeholder="Имя, до 32 символов" value="${h(S.me.name || S.me.tg_name || "")}">
     <button class="btn sm" data-act="nameSave">Сохранить</button><button class="btn sm ghost" data-act="nameCancel">Отмена</button></div>`;
   const inp = $("#nameIn");
@@ -1252,12 +1266,12 @@ ACT.gPick = async ds => {
 
 // ---------- админ ----------
 /** Роль «ВИП-гость»; старое «гость» (из кэша или старого скрипта) считаем тем же. */
-const isVipRole = r => r === "ВИП-гость" || r === "гость";
+const isVipRole = r => r === cfg().guest_role || r === "ВИП-гость" || r === "гость";
 // Админка: стартовый экран — плитки-разделы, внутри — список людей. Открывается из сохранённых данных.
 const ADMIN_CATS = {
   users: { icon: "👥", title: "Пользователи", hint: "Все, кто заходил, и заявки", test: u => !u.owner },
-  staff: { icon: "🧑‍🍳", title: "Сотрудники", hint: "Все, у кого роль не «ВИП-гость»", test: u => u.status === "approved" && (u.owner || (u.role && !isVipRole(u.role))) },
-  guests: { icon: "🍽", title: "ВИП-гости", hint: "Видят меню, винил и Грязнульки", test: u => !u.owner && u.status === "approved" && (!u.role || isVipRole(u.role)) },
+  staff: { icon: "🧑‍🍳", title: "Сотрудники", get hint() { return `Все, у кого роль не «${cfg().guest_role}»`; }, test: u => u.status === "approved" && (u.owner || (u.role && !isVipRole(u.role))) },
+  guests: { icon: "🍽", get title() { return guestPlural(); }, get hint() { return `Видят меню, винил и ${cfg().checkin_title}`; }, test: u => !u.owner && u.status === "approved" && (!u.role || isVipRole(u.role)) },
   closed: { icon: "🚫", title: "Доступ закрыт", hint: "Бот им ничего не показывает", test: u => u.status === "rejected" },
 };
 async function renderAdmin() {
@@ -1272,11 +1286,11 @@ function drawAdminHome() {
     ${(() => { const p = a.users.filter(u => !u.owner && u.status === "pending").length;
       return t("aCat", "users", ADMIN_CATS.users.icon, "Пользователи", p ? `<b>${p}</b> ${plural(p, "заявка", "заявки", "заявок")}` : `${n("users")} чел.`, p > 0); })()}
     ${t("aCat", "staff", ADMIN_CATS.staff.icon, "Сотрудники", `${n("staff")} чел.`)}
-    ${t("aCat", "guests", ADMIN_CATS.guests.icon, "ВИП-гости", `${n("guests")} чел.`)}
+    ${t("aCat", "guests", ADMIN_CATS.guests.icon, guestPlural(), `${n("guests")} чел.`)}
     ${t("aCat", "closed", ADMIN_CATS.closed.icon, "Доступ закрыт", `${n("closed")} чел.`)}
-    ${t("aSec", "counters", "🥃", "Счётчики", "Хайболы, шампейн шауэры")}
-    ${t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет")}
-    ${t("aSec", "menu", "🍽", "Меню", "Скрыть разделы и позиции")}
+    ${mod("checkin") && cfg().counters.length ? t("aSec", "counters", "🥃", "Счётчики", h(cfg().counters.map(c => c.title).join(", "))) : ""}
+    ${mod("tips") || mod("salary") || mod("waiters") ? t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет") : ""}
+    ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", "Скрыть разделы и позиции") : ""}
     ${t("aSec", "data", "⚙️", "Данные", a.bot_online ? "бот на связи" : "бот не на связи", !a.bot_online)}
   </div>`;
 }
@@ -1414,7 +1428,7 @@ function userTag(u) {
   if (u.status === "pending") return '<span class="tag warn">заявка</span>';
   if (u.status === "rejected") return '<span class="tag bad">закрыт</span>';
   if (isVisitorRow(u)) return '<span class="tag">гостевой вход</span>';
-  return `<span class="tag">${h(u.role || "ВИП-гость")}</span>`;
+  return `<span class="tag">${h(u.role || cfg().guest_role)}</span>`;
 }
 function renderAdminList(cat) {
   const c = ADMIN_CATS[cat], withSearch = cat === "users";
@@ -1424,7 +1438,7 @@ function renderAdminList(cat) {
       : h([u.schedule_name, u.tips_name].filter(Boolean).join(" · ") || "не связан с таблицами");
     const quick = u.status === "pending" ? `<div class="btns" style="gap:4px;flex:none"><button class="btn sm" data-act="aUser" data-id="${u.id}" data-ok="1">Пустить</button>
         <button class="btn sm danger" data-act="aUser" data-id="${u.id}" data-ok="0">✕</button></div>`
-      : isVisitorRow(u) ? `<button class="btn sm" style="flex:none" data-act="aUser" data-id="${u.id}" data-ok="1">В ВИП</button>` : '<span class="chev"></span>';
+      : isVisitorRow(u) ? `<button class="btn sm" style="flex:none" data-act="aUser" data-id="${u.id}" data-ok="1">В ${guestShort()}</button>` : '<span class="chev"></span>';
     return `<div class="item tap" data-act="aEdit" data-id="${u.id}"><div class="ava">${h(initials(u.name))}</div>
         <div class="grow"><div class="t">${h(u.name || "Без имени")} ${u.username ? `<span class="muted small">@${h(u.username)}</span>` : ""}</div>
         <div class="s">${userTag(u)} ${linked}</div></div>${quick}</div>`;
@@ -1444,7 +1458,7 @@ function renderAdminList(cat) {
       const g = list.filter(u => groupOf(u) === k);
       if (!g.length) return "";
       const open = q || S.admOpen.has(k);
-      const sub = k === "in" ? (() => { const v = g.filter(u => isVipRole(u.role || "ВИП-гость")).length; return `сотрудники ${g.length - v} · ВИП ${v}`; })() : "";
+      const sub = k === "in" ? (() => { const v = g.filter(u => isVipRole(u.role || cfg().guest_role)).length; return `сотрудники ${g.length - v} · ${guestShort()} ${v}`; })() : "";
       return `<div class="card acc ${open ? "open" : ""}"><button class="acc-h" data-act="aGrp" data-k="${k}">
         <span class="grow"><b>${title}</b>${sub ? `<span class="muted small"> · ${sub}</span>` : ""}</span><span class="muted small num">${g.length}</span><span class="acc-c"></span></button>
         ${open ? `<div class="list" style="margin:0">${g.map(row).join("")}</div>` : ""}</div>`;
@@ -1454,7 +1468,7 @@ function renderAdminList(cat) {
   const draw = () => {
     if (!$("#aList")) {
       view.innerHTML = `${withSearch ? `<input class="search" id="aq" type="search" placeholder="Имя, @ник, роль" autocomplete="off" enterkeyhint="search" value="${h(S.admQ || "")}">` : ""}
-        <div id="aList"></div><div class="muted small" style="text-align:center">${withSearch ? "«В ВИП» — откроет меню, винил и Грязнульки. " : ""}Нажми на человека, чтобы назначить роль и имена в таблицах.</div>`;
+        <div id="aList"></div><div class="muted small" style="text-align:center">${withSearch ? `«В ${guestShort()}» — откроет меню, винил и ${h(cfg().checkin_title)}. ` : ""}Нажми на человека, чтобы назначить роль и имена в таблицах.</div>`;
       if (withSearch) $("#aq").addEventListener("input", e => { S.admQ = e.target.value; drawList(); });
     }
     drawList();
@@ -1470,14 +1484,14 @@ function renderAdminMoney() {
   setHead("Деньги");
   const a = S.adm;
   view.innerHTML = `<div class="card" style="padding:0"><div class="list" style="margin:0">
-    <div class="item tap chev" data-act="aOpen" data-s="tips"><div class="t">Неделя: к выдаче по всем</div></div>
-    <div class="item tap chev" data-act="aOpen" data-s="salary"><div class="t">Зарплата всех за месяц</div></div>
-    <div class="item tap chev" data-act="aRates"><div class="t">Ставка за час по ролям</div></div></div></div>
-    <div class="card"><label class="l" style="margin-top:0">Нетмонет</label>
+    ${mod("tips") ? `<div class="item tap chev" data-act="aOpen" data-s="tips"><div class="t">Неделя: к выдаче по всем</div></div>` : ""}
+    ${mod("salary") ? `<div class="item tap chev" data-act="aOpen" data-s="salary"><div class="t">Зарплата всех за месяц</div></div>` : ""}
+    ${mod("waiters") ? `<div class="item tap chev" data-act="aRates"><div class="t">Ставка за час по ролям</div></div>` : ""}</div></div>
+    ${mod("tips") ? `<div class="card"><label class="l" style="margin-top:0">Нетмонет</label>
     <select class="f" id="aNmWeek">${nmOptions(LS.get("nmWeeks")) || `<option value="">Эта неделя · «${h(a.week.tab)}»</option><option disabled>загружаю прошлые недели…</option>`}</select>
     <div class="row" style="margin-top:8px"><input class="f num" id="aNm" type="number" inputmode="decimal" placeholder="9080"><button class="btn sm" data-act="aNm">Записать</button></div>
-    <div class="muted small" style="margin-top:8px">Можно за эту неделю или за прошлые, пока их лист не занят новой неделей. Лист для этой недели выбирается сам; исправить — в «Данных».</div></div>`;
-  api("admin_netmonet_weeks").then(r => {  // прошлые недели и что уже вписано; запоминаем — в следующий раз список сразу полный
+    <div class="muted small" style="margin-top:8px">Можно за эту неделю или за прошлые, пока их лист не занят новой неделей. Лист для этой недели выбирается сам; исправить — в «Данных».</div></div>` : ""}`;
+  if (mod("tips")) api("admin_netmonet_weeks").then(r => {  // прошлые недели и что уже вписано; запоминаем — в следующий раз список сразу полный
     LS.set("nmWeeks", r.weeks);
     const sel = $("#aNmWeek");
     if (!sel) return;
@@ -1496,16 +1510,16 @@ function renderAdminData() {
   setHead("Данные");
   const a = S.adm;
   view.innerHTML = `<div class="card"><button class="btn ghost" data-act="aRefresh">🔄 Перечитать таблицы сейчас</button>
-    <button class="btn ghost" data-act="aAllergen">🧾 Дописать аллергены из ТК в таблицу</button></div>
-    <div class="card tapcard row between" data-act="aClear"><div><div class="t">🧹 Очистить листы недель</div>
-      <div class="muted small">Перед новым месяцем: стирает часы и чаевые, сначала копирует в архив</div></div><span class="chev"></span></div>
-    <div class="card"><label class="l" style="margin-top:0">Лист для этой недели (с ${h(human(a.week.monday))})</label>
+    ${mod("menu") ? `<button class="btn ghost" data-act="aAllergen">🧾 Дописать аллергены из ТК в таблицу</button>` : ""}</div>
+    ${mod("salary") ? `<div class="card tapcard row between" data-act="aClear"><div><div class="t">🧹 Очистить листы недель</div>
+      <div class="muted small">Перед новым месяцем: стирает часы и чаевые, сначала копирует в архив</div></div><span class="chev"></span></div>` : ""}
+    ${mod("tips") ? `<div class="card"><label class="l" style="margin-top:0">Лист для этой недели (с ${h(human(a.week.monday))})</label>
     <select class="f" id="aWeek">${a.week.tabs.map(t => `<option ${t === a.week.tab ? "selected" : ""}>${h(t)}</option>`).join("") || `<option>${h(a.week.tab)}</option>`}</select>
-    <div class="muted small" style="margin-top:6px">Выбирается сам: следующий после прошлой недели. Меняй, только если программа ошиблась — сюда пойдут все часы и чаевые этой недели. Посмотреть другие недели — «Деньги» → «Неделя».</div></div>
+    <div class="muted small" style="margin-top:6px">Выбирается сам: следующий после прошлой недели. Меняй, только если программа ошиблась — сюда пойдут все часы и чаевые этой недели. Посмотреть другие недели — «Деньги» → «Неделя».</div></div>` : ""}
     <div class="card"><div class="stat"><span>Бот на компьютере</span><span>${a.bot_online ? '<span class="tag ok">на связи</span>' : '<span class="tag bad">не на связи</span>'}</span></div>
-    <div class="stat"><span>Лист «Аллергены»</span><span>${a.allergen_sheet ? "заполнен" : "пустой"}</span></div>
+    ${mod("menu") ? `<div class="stat"><span>Лист «Аллергены»</span><span>${a.allergen_sheet ? "заполнен" : "пустой"}</span></div>` : ""}
     <div class="muted small" style="margin-top:6px">Без бота не работают «Чай» в чате, часы в личке и напоминания. Приложение работает и без него.</div></div>`;
-  $("#aWeek").addEventListener("change", async e => {
+  if ($("#aWeek")) $("#aWeek").addEventListener("change", async e => {
     const t = e.target.value;
     if (!confirm(`Писать неделю с ${human(a.week.monday)} в лист «${t}»? Все часы и чаевые этой недели пойдут туда.`)) { e.target.value = a.week.tab; return; }
     try { await api("admin_week", { tab: t }); a.week.tab = t; toast("Лист недели изменён"); }
@@ -1588,7 +1602,7 @@ ACT.aUser = async (ds, el, e) => {
   const id = Number(ds.id), ok = ds.ok === "1";
   const u = S.adm && S.adm.users.find(x => x.id === id);
   const prev = u && { status: u.status, new: u.new };
-  if (u) { u.status = ok ? "approved" : "rejected"; u.new = false; if (ok && !u.role) u.role = "ВИП-гость"; LS.set("adm", S.adm); }
+  if (u) { u.status = ok ? "approved" : "rejected"; u.new = false; if (ok && !u.role) u.role = cfg().guest_role; LS.set("adm", S.adm); }
   S.stack[S.stack.length - 1]();
   try {
     await api("admin_user", { id, ok });
@@ -1621,12 +1635,12 @@ function drawAdminUser(p) {
     <div class="grow"><h3>${h(u.name || "Без имени")}</h3><div class="muted small">${u.username ? "@" + h(u.username) + " · " : ""}${status}</div></div></div>
     ${u.owner ? "" : `<div class="btns" style="margin-bottom:10px">${u.status === "approved"
       ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Закрыть доступ</button>`
-      : `<button class="btn" data-act="aUser" data-id="${u.id}" data-ok="1">${u.status === "pending" ? "Пустить" : isVisitorRow(u) ? "Сделать ВИП-гостем" : "Открыть доступ"}</button>
+      : `<button class="btn" data-act="aUser" data-id="${u.id}" data-ok="1">${u.status === "pending" ? "Пустить" : isVisitorRow(u) ? (cfg().guest_role === "ВИП-гость" ? "Сделать ВИП-гостем" : `Сделать: ${h(cfg().guest_role)}`) : "Открыть доступ"}</button>
          ${u.status === "pending" ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Отклонить</button>` : ""}`}</div>`}
     <div class="card">
       <label class="l" style="margin-top:0">Роль${hint(u.role && !isVipRole(u.role) ? u.role : "", sg.role)}</label>
       <select class="f" id="uRole"><option value="">— не назначена —</option>${p.roles.map(r => `<option ${r === rl ? "selected" : ""}>${h(r)}</option>`).join("")}</select>
-      <div class="muted small" style="margin-top:4px">ВИП-гость видит меню, винил и Грязнульки. ТК, заготовки и учёт часов — бармены и администраторы.</div>
+      <div class="muted small" style="margin-top:4px">${h(cfg().guest_role)} видит меню, винил и ${h(cfg().checkin_title)}. ТК, заготовки и учёт часов — бармены и администраторы.</div>
       <label class="l">Кто в графике${hint(u.schedule_name, sg.schedule_name)}</label>
       <select class="f" id="uSched"><option value="">— не связан —</option>${Object.entries(secs).map(([s, ns]) => `<optgroup label="${h(s)}">${ns.map(n => `<option ${n === sn ? "selected" : ""}>${h(n)}</option>`).join("")}</optgroup>`).join("")}</select>
       <label class="l">Кто в таблице чаевых${hint(u.tips_name, sg.tips_name)}</label>
@@ -1791,8 +1805,9 @@ function preloadPhotos(menu) {
 
 // ================= БАР: чекины и счётчики =================
 function countersHtml(p) {
-  const titles = p.counter_titles || [{ key: "highball", title: "Хайболов выпито", icon: "🥃" }, { key: "champagne", title: "Шампейн шауэров", icon: "🍾" }];
-  return `<div class="counters">${titles.map(t => `<div><div class="cnum num">${(p.counters[t.key] || 0).toLocaleString("ru-RU")}</div>
+  const titles = p.counter_titles || cfg().counters;
+  if (!titles.length) return "";
+  return `<div class="counters">${titles.map(t => `<div><div class="cnum num">${((p.counters || {})[t.key] || 0).toLocaleString("ru-RU")}</div>
     <div class="muted small">${t.icon} ${h(t.title)}</div></div>`).join("")}</div>`;
 }
 ACT.openBar = () => push(renderBar);
@@ -1810,7 +1825,7 @@ function barCached() {
   return { ...p, here: [], anon: 0, total: "…", me: null, closed: false, stale: true };
 }
 function renderBar() {
-  setHead("Грязнульки", human(workDayNow()));
+  setHead(cfg().checkin_title, human(workDayNow()));
   const p = barCached();
   if (p) drawBar(p); else loading();
   loadBar(false);
@@ -1836,14 +1851,14 @@ async function loadBar(quiet) {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.me && onBar()) loadBar(true); });
 function drawBar(p) {
   S.bar = p;
-  const me = p.me, bb = p.busbro || { bros: [], incoming: [], outgoing: [] };
-  let html = `<div class="card hero">${countersHtml(p)}</div>`;
+  const fr = mod("friends"), me = p.me, bb = (fr && p.busbro) || { bros: [], incoming: [], outgoing: [] };
+  let html = countersHtml(p) ? `<div class="card hero">${countersHtml(p)}</div>` : "";
   if (p.stale) {  // в телефоне только вчерашние отметки — ждём сегодняшние
     view.innerHTML = html + `<div class="card"><div class="loader"></div><div class="muted small" style="text-align:center">Загружаю сегодняшние отметки…</div></div>`;
     return;
   }
   if (p.closed) {  // с 01:00 до 6 утра: Bus закрыт, отметки сняты сервером
-    html += `<div class="card"><b>🌙 Bus закрыт</b><div class="muted small" style="margin-top:4px">Бар работает до ${h(p.closes_at || "01:00")} — все отметки сняты. Отметиться можно будет завтра.</div></div>`;
+    html += `<div class="card"><b>🌙 ${h(cfg().bar_name)} закрыт</b><div class="muted small" style="margin-top:4px">Бар работает до ${h(p.closes_at || "01:00")} — все отметки сняты. Отметиться можно будет завтра.</div></div>`;
   } else if (me && me.in) {
     html += `<div class="card"><div class="row between"><div><b>Ты в баре</b> с ${h(me.time)}${me.anon ? ' <span class="tag">невидимка</span>' : ""}</div></div>
       <div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="checkin" data-anon="${me.anon ? 0 : 1}">${me.anon ? "Показать меня" : "Стать невидимкой"}</button>
@@ -1854,7 +1869,7 @@ function drawBar(p) {
       <div class="muted small" style="margin-top:6px">Невидимку видно только в общем числе гостей. Отметки сбрасываются к утру.</div></div>`;
   }
   if (bb.incoming.length) {
-    html += `<div class="card"><h2>Зовут в BusBro</h2><div class="list">${bb.incoming.map(x => `<div class="item"><div class="ava">${h(initials(x.name))}</div>
+    html += `<div class="card"><h2>Зовут в ${h(cfg().friends_title)}</h2><div class="list">${bb.incoming.map(x => `<div class="item"><div class="ava">${h(initials(x.name))}</div>
       <div class="grow t">${h(x.name)}</div>
       <button class="btn sm" data-act="broAnswer" data-h="${h(x.h)}" data-y="1">Принять</button>
       <button class="btn sm ghost" data-act="broAnswer" data-h="${h(x.h)}" data-y="0">Не сейчас</button></div>`).join("")}</div></div>`;
@@ -1862,17 +1877,18 @@ function drawBar(p) {
   // BusBro: справа у человека — что с ним можно сделать. Сервер без BusBro не присылает key — тогда как раньше.
   const others = p.here.filter(x => x.key), canInvite = !!(me && me.in && !me.anon);
   const broAction = x => {
-    if (!x.key) return "";
-    if (x.bro === "active") return '<span class="tag ok">🤝 BusBro</span>';
+    if (!fr || !x.key) return "";
+    if (x.bro === "active") return `<span class="tag ok">🤝 ${h(cfg().friends_title)}</span>`;
     if (x.bro === "out") return '<span class="tag">ждём ответа</span>';
     if (x.bro === "in") return `<button class="btn sm" data-act="broAccept" data-h="${h(x.h)}" data-n="${h(x.name)}">Принять</button>`;
-    return canInvite ? `<button class="btn sm ghost" data-act="broInvite" data-k="${h(x.key)}" data-n="${h(x.name)}">＋ BusBro</button>` : "";
+    return canInvite ? `<button class="btn sm ghost" data-act="broInvite" data-k="${h(x.key)}" data-n="${h(x.name)}">＋ ${h(cfg().friends_title)}</button>` : "";
   };
   html += `<div class="card"><h2>Сейчас в баре · ${p.total}</h2>`;
-  if (p.busbro && others.some(x => !x.bro)) {
-    const hint = !(me && me.in) ? "Отметься «Я в баре», чтобы звать людей в BusBro."
-      : me.anon ? "Невидимка не зовёт в BusBro — нажми «Показать меня»."
-      : "«＋ BusBro» — позвать в друзья по бару: когда один из вас придёт в Bus, бот напишет второму.";
+  if (fr && p.busbro && others.some(x => !x.bro)) {
+    const fn = h(cfg().friends_title);
+    const hint = !(me && me.in) ? `Отметься «Я в баре», чтобы звать людей в ${fn}.`
+      : me.anon ? `Невидимка не зовёт в ${fn} — нажми «Показать меня».`
+      : `«＋ ${fn}» — позвать в друзья по бару: когда один из вас придёт в ${h(cfg().bar_name)}, бот напишет второму.`;
     html += `<div class="muted small" style="margin:-4px 0 8px">${hint}</div>`;
   }
   if (!p.here.length && !p.anon) html += `<div class="muted small">Пока никто не отметился</div>`;
@@ -1880,25 +1896,26 @@ function drawBar(p) {
       <div class="grow"><div class="t ell">${h(x.name)}${x.me ? ' <span class="muted small">· это ты</span>' : ""}</div><div class="s num">с ${h(x.time)}</div></div>${broAction(x)}</div>`).join("")}
       ${p.anon ? `<div class="item muted">👻 и ещё ${p.anon} инкогнито</div>` : ""}</div>`;
   html += `</div>`;
-  if (p.busbro) html += busbroCard(bb);
+  if (fr && p.busbro) html += busbroCard(bb);
   if (S.me.is_guest) html += nameCard();  // гостю «Профиля» нет — имя меняется здесь
   view.innerHTML = html;
 }
 /** «Мои BusBro»: друзья по бару, уведомления о них и отправленные приглашения. */
 function busbroCard(bb) {
-  let html = `<div class="card"><h2>Мои BusBro${bb.bros.length ? " · " + bb.bros.length : ""}</h2>`;
+  const fn = h(cfg().friends_title), bn = h(cfg().bar_name);
+  let html = `<div class="card"><h2>Мои ${fn}${bb.bros.length ? " · " + bb.bros.length : ""}</h2>`;
   if (!bb.bros.length && !bb.outgoing.length) {
-    return html + `<div class="muted small">Пока никого. Нажми «＋ BusBro» у человека в «Сейчас в баре». Когда кто-то из вас отмечается в Bus (не невидимкой), бот пишет второму. Ник и профиль Telegram никто не видит.</div></div>`;
+    return html + `<div class="muted small">Пока никого. Нажми «＋ ${fn}» у человека в «Сейчас в баре». Когда кто-то из вас отмечается в ${bn} (не невидимкой), бот пишет второму. Ник и профиль Telegram никто не видит.</div></div>`;
   } else {
     html += `<div class="list">${bb.bros.map(x => `<div class="item"><div class="ava">${h(initials(x.name))}</div>
       <div class="grow t">${h(x.name)}${x.mute ? ' <span class="tag">без уведомлений</span>' : ""}</div>
       <button class="btn sm ghost" data-act="broMute" data-h="${h(x.h)}" data-m="${x.mute ? 0 : 1}" aria-label="${x.mute ? "Включить уведомления" : "Выключить уведомления"}">${x.mute ? "🔕" : "🔔"}</button>
-      <button class="btn sm ghost" data-act="broRemove" data-h="${h(x.h)}" data-n="${h(x.name)}" aria-label="Убрать из BusBro">✕</button></div>`).join("")}
+      <button class="btn sm ghost" data-act="broRemove" data-h="${h(x.h)}" data-n="${h(x.name)}" aria-label="Убрать из ${fn}">✕</button></div>`).join("")}
       ${bb.outgoing.map(x => `<div class="item"><div class="ava">${h(initials(x.name))}</div>
       <div class="grow"><div class="t">${h(x.name)}</div><div class="s">ждём ответа</div></div>
       <button class="btn sm ghost" data-act="broRemove" data-h="${h(x.h)}" data-n="${h(x.name)}" data-out="1">Отозвать</button></div>`).join("")}</div>`;
   }
-  html += `<div class="muted small" style="margin-top:8px">Бот пишет BusBro, когда ты отмечаешься не невидимкой, — каждому не чаще раза за вечер. Ник и профиль Telegram никто не видит.</div></div>`;
+  html += `<div class="muted small" style="margin-top:8px">Бот пишет ${fn}, когда ты отмечаешься не невидимкой, — каждому не чаще раза за вечер. Ник и профиль Telegram никто не видит.</div></div>`;
   return html;
 }
 async function barAction(action, params, el, done) {
@@ -1908,16 +1925,16 @@ async function barAction(action, params, el, done) {
 }
 ACT.checkin = (ds, el) => barAction("checkin", { anon: ds.anon === "1" }, el);
 ACT.broInvite = async (ds, el) => {
-  if (await confirmBox(`Позвать ${ds.n} в BusBro? Когда кто-то из вас отметится в Bus, бот напишет второму. Ник и профиль Telegram никто не увидит.`)) {
+  if (await confirmBox(`Позвать ${ds.n} в ${cfg().friends_title}? Когда кто-то из вас отметится в ${cfg().bar_name}, бот напишет второму. Ник и профиль Telegram никто не увидит.`)) {
     barAction("busbro_invite", { key: ds.k }, el, "Позвал — бот передаст приглашение");
   }
 };
-ACT.broAccept = (ds, el) => barAction("busbro_answer", { h: ds.h, yes: true }, el, `Теперь вы с ${ds.n} BusBro 🤝`);
-ACT.broAnswer = (ds, el) => barAction("busbro_answer", { h: ds.h, yes: ds.y === "1" }, el, ds.y === "1" ? "Теперь вы BusBro 🤝" : "");
+ACT.broAccept = (ds, el) => barAction("busbro_answer", { h: ds.h, yes: true }, el, `Теперь вы с ${ds.n} — ${cfg().friends_title} 🤝`);
+ACT.broAnswer = (ds, el) => barAction("busbro_answer", { h: ds.h, yes: ds.y === "1" }, el, ds.y === "1" ? `Теперь вы — ${cfg().friends_title} 🤝` : "");
 ACT.broMute = (ds, el) => barAction("busbro_mute", { h: ds.h, mute: ds.m === "1" }, el, ds.m === "1" ? "Уведомления выключены" : "Уведомления включены");
 ACT.broRemove = async (ds, el) => {
   const q = ds.out ? `Отозвать приглашение для ${ds.n}? Позвать снова можно будет через месяц после первого приглашения.`
-    : `Убрать ${ds.n} из BusBro? Уведомлений друг о друге больше не будет. Бот никому не напишет.`;
+    : `Убрать ${ds.n} из ${cfg().friends_title}? Уведомлений друг о друге больше не будет. Бот никому не напишет.`;
   if (await confirmBox(q)) barAction("busbro_remove", { h: ds.h }, el);
 };
 ACT.checkout = async (ds, el) => { if (await confirmBox("Отметить, что ты ушёл?")) barAction("checkout", {}, el); };
@@ -1925,27 +1942,27 @@ ACT.checkout = async (ds, el) => { if (await confirmBox("Отметить, чт�
 function renderAdminCounters() {
   setHead("Счётчики");
   const p = S.bar || LS.get("bar") || (S.dash && S.dash.bar) || { counters: {} };
-  const c = p.counters || {};
-  const row = (k, title) => `<label class="l">${title}</label><div class="row">
-    <input class="f num" id="cnt_${k}" type="number" inputmode="numeric" min="0" value="${c[k] || 0}">
-    <button class="btn sm ghost" data-act="cntAdd" data-k="${k}" data-n="1">+1</button>
-    <button class="btn sm ghost" data-act="cntAdd" data-k="${k}" data-n="5">+5</button></div>`;
-  view.innerHTML = `<div class="card">${row("highball", "🥃 Хайболов выпито")}${row("champagne", "🍾 Шампейн шауэров")}
+  const cn = p.counters || {};
+  const row = c => `<label class="l">${c.icon} ${h(c.title)}</label><div class="row">
+    <input class="f num" id="cnt_${c.key}" type="number" inputmode="numeric" min="0" value="${cn[c.key] || 0}">
+    <button class="btn sm ghost" data-act="cntAdd" data-k="${c.key}" data-n="1">+1</button>
+    <button class="btn sm ghost" data-act="cntAdd" data-k="${c.key}" data-n="5">+5</button></div>`;
+  view.innerHTML = `<div class="card">${cfg().counters.map(row).join("")}
     <button class="btn" data-act="cntSave">Сохранить</button>
-    <div class="muted small" style="margin-top:6px">Цифры видят все, у кого есть доступ: на главной и во вкладке «Бар».</div></div>`;
+    <div class="muted small" style="margin-top:6px">Цифры видят все, у кого есть доступ: на главной и во вкладке «${h(cfg().checkin_title)}».</div></div>`;
 }
 async function saveCounters(body, el) {
   if (el) el.disabled = true;
   try {
     const c = await api("admin_counters", body);
-    ["highball", "champagne"].forEach(k => { const i = $("#cnt_" + k); if (i) i.value = c[k]; });
+    cfg().counters.forEach(({ key: k }) => { const i = $("#cnt_" + k); if (i) i.value = c[k]; });
     const b = LS.get("bar"); if (b) { b.counters = c; LS.set("bar", b); S.bar = b; }
     toast("Счётчики обновлены");
   } catch (e) { toast(e.message); }
   if (el) el.disabled = false;
 }
 ACT.cntAdd = (ds, el) => saveCounters({ add: { [ds.k]: Number(ds.n) } }, el);
-ACT.cntSave = (ds, el) => saveCounters({ set: { highball: $("#cnt_highball").value, champagne: $("#cnt_champagne").value } }, el);
+ACT.cntSave = (ds, el) => saveCounters({ set: Object.fromEntries(cfg().counters.map(({ key: k }) => [k, $("#cnt_" + k).value])) }, el);
 
 // ---------- тесты для сотрудников ----------
 function renderQuiz() {
@@ -2577,40 +2594,49 @@ const TABS = {
 /** Посетитель — гостевой вход без одобрения владельца (только меню и винил); ВИП-гость — одобренный гость. */
 const isVisitor = () => !!(S.me && S.me.is_visitor);
 const isVip = () => !!(S.me && S.me.is_guest && !S.me.is_visitor);  // is_guest без флагов — кэш от старой версии, это ВИП
+const TAB_MOD = { schedule: "schedule", menu: "menu", vinyl: "vinyl", bar: "checkin" };
+const tabsOn = list => list.filter(t => !TAB_MOD[t] || mod(TAB_MOD[t]));
 function setTabs(list) {
-  $("#tabs").innerHTML = list.map(t => `<button data-tab="${t}"><span class="ic">${TABS[t][0]}</span><span>${TABS[t][1]}</span></button>`).join("");
+  $("#tabs").innerHTML = list.map(t => `<button data-tab="${t}"><span class="ic">${TABS[t][0]}</span><span>${h(t === "bar" ? cfg().checkin_title : TABS[t][1])}</span></button>`).join("");
   $("#tabs").style.display = "";
 }
 function startUI() {
   // кнопка в сообщении бота открывает приложение с ?tab=bar (уведомления BusBro), QR винила — со startapp=vinyl
   const start = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get("tab") || "";
   S.menuMode = "bar";
+  document.title = cfg().bar_name;
+  const guestStart = list => {  // выключенная вкладка из ссылки → первая доступная
+    if (!list.length) { $("#tabs").style.display = "none"; setHead(cfg().bar_name); view.innerHTML = empty("🔒", "Разделы выключены в настройках заведения"); return; }
+    go(list.includes(start) ? start : list[0]);
+  };
   if (isVisitor()) {  // посетитель: только «Меню» и «Винил»
-    const list = ["menu", "vinyl"];
+    const list = tabsOn(["menu", "vinyl"]);
     setTabs(list);
     S.menuMode = "kitchen";
-    go(list.includes(start) ? start : "menu");
+    guestStart(list);
     return;
   }
-  if (isVip()) {  // ВИП-гость: «Грязнульки» (чекин, кто здесь, счётчики), «Меню» и «Винил»
-    const list = ["bar", "menu", "vinyl"];
+  if (isVip()) {  // гость: чекин (кто здесь, счётчики), «Меню» и «Винил»
+    const list = tabsOn(["bar", "menu", "vinyl"]);
     setTabs(list);
     S.menuMode = "kitchen";
-    go(list.includes(start) ? start : "bar");
+    guestStart(list);
     return;
   }
-  const list = ["home", "schedule", "menu", "vinyl", "more"];
+  const list = tabsOn(["home", "schedule", "menu", "vinyl", "more"]);
   setTabs(list);
-  if (start === "bar") { go("home"); push(renderBar); return; }
+  if (start === "bar" && mod("checkin")) { go("home"); push(renderBar); return; }
   go(list.includes(start) ? start : "home");
 }
 
 /** Заранее подгружаем другие вкладки в кэш, чтобы они открывались мгновенно. */
 function prefetch() {
-  if (S.tab !== "vinyl") setTimeout(() => vnPrefetch(), 800);  // вкладку винила открыли сразу — она сама подгрузит
+  if (S.tab !== "vinyl" && mod("vinyl")) setTimeout(() => vnPrefetch(), 800);  // вкладку винила открыли сразу — она сама подгрузит
   if (S.me.is_guest) return;
   setTimeout(async () => {
-    const jobs = [["sch0", "schedule", { offset: 0 }], ["menu", "menu", {}]];
+    const jobs = [];
+    if (mod("schedule")) jobs.push(["sch0", "schedule", { offset: 0 }]);
+    if (mod("menu")) jobs.push(["menu", "menu", {}]);
     if (S.me.is_owner) jobs.push(["adm", "admin_overview", {}]);
     await Promise.all(jobs.map(async ([key, action, params]) => {
       try { const d = await api(action, params); LS.set(key, d); if (key === "menu") preloadPhotos(d); } catch (e) {}
@@ -2639,7 +2665,8 @@ function prefetch() {
     return;
   }
   S.booting = false;
-  const roleChanged = !cachedMe || !!cachedMe.is_guest !== !!boot.me.is_guest || !!cachedMe.is_visitor !== !!boot.me.is_visitor || !!cachedMe.is_vip !== !!boot.me.is_vip;
+  const roleChanged = !cachedMe || !!cachedMe.is_guest !== !!boot.me.is_guest || !!cachedMe.is_visitor !== !!boot.me.is_visitor || !!cachedMe.is_vip !== !!boot.me.is_vip
+    || JSON.stringify(cachedMe.cfg || null) !== JSON.stringify(boot.me.cfg || null);
   S.me = boot.me;
   LS.set("me", boot.me);
   if (boot.dashboard) LS.set("dash", boot.dashboard);
