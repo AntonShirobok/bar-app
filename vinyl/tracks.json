@@ -1302,7 +1302,55 @@
    ]
   ]
  },
- "Pink Floyd|The Dark Side of the Moon": null,
+ "Pink Floyd|The Dark Side of the Moon": {
+  "src": "itunes",
+  "id": 1065973699,
+  "album": "The Dark Side of the Moon",
+  "artist": "Pink Floyd",
+  "score": 1.0,
+  "tracks": [
+   [
+    "Speak to Me",
+    64
+   ],
+   [
+    "Breathe (In the Air)",
+    170
+   ],
+   [
+    "On the Run",
+    216
+   ],
+   [
+    "Time",
+    423
+   ],
+   [
+    "The Great Gig In the Sky",
+    284
+   ],
+   [
+    "Money",
+    380
+   ],
+   [
+    "Us and Them",
+    473
+   ],
+   [
+    "Any Colour You Like",
+    206
+   ],
+   [
+    "Brain Damage",
+    230
+   ],
+   [
+    "Eclipse",
+    127
+   ]
+  ]
+ },
  "The Who|The Best of The Last Ten Years '64–'74": null,
  "Jimi Hendrix|The Best of Jimi Hendrix": {
   "src": "itunes",
@@ -1623,8 +1671,92 @@
    ]
   ]
  },
- "Pink Floyd|Animals": null,
- "Sex Pistols|Never Mind the Bollocks, Here's the Sex Pistols": null,
+ "Pink Floyd|Animals": {
+  "src": "itunes",
+  "id": 1065974284,
+  "album": "Animals",
+  "artist": "Pink Floyd",
+  "score": 1.0,
+  "tracks": [
+   [
+    "Pigs On the Wing, Pt. 1",
+    85
+   ],
+   [
+    "Dogs",
+    1025
+   ],
+   [
+    "Pigs (Three Different Ones)",
+    686
+   ],
+   [
+    "Sheep",
+    619
+   ],
+   [
+    "Pigs On the Wing, Pt. 2",
+    87
+   ]
+  ]
+ },
+ "Sex Pistols|Never Mind the Bollocks, Here's the Sex Pistols": {
+  "src": "itunes",
+  "id": 266317242,
+  "album": "Never Mind the Bollocks, Here's the Sex Pistols",
+  "artist": "Sex Pistols",
+  "score": 1.0,
+  "tracks": [
+   [
+    "Holidays In the Sun",
+    203
+   ],
+   [
+    "Bodies",
+    183
+   ],
+   [
+    "No Feelings",
+    171
+   ],
+   [
+    "Liar",
+    162
+   ],
+   [
+    "Problems",
+    251
+   ],
+   [
+    "God Save the Queen",
+    200
+   ],
+   [
+    "Seventeen",
+    123
+   ],
+   [
+    "Anarchy In the U.K.",
+    212
+   ],
+   [
+    "Submission",
+    253
+   ],
+   [
+    "Pretty Vacant",
+    198
+   ],
+   [
+    "New York",
+    187
+   ],
+   [
+    "EMI",
+    194
+   ]
+  ]
+ },
  "Small Faces|Greatest Hits": {
   "src": "itunes",
   "id": 839504441,
@@ -2076,7 +2208,67 @@
    ]
   ]
  },
- "Nirvana|Nevermind": null,
+ "Nirvana|Nevermind": {
+  "src": "itunes",
+  "id": 1440783617,
+  "album": "Nevermind",
+  "artist": "Nirvana",
+  "score": 1.0,
+  "tracks": [
+   [
+    "Smells Like Teen Spirit",
+    301
+   ],
+   [
+    "In Bloom",
+    255
+   ],
+   [
+    "Come As You Are",
+    219
+   ],
+   [
+    "Breed",
+    184
+   ],
+   [
+    "Lithium",
+    257
+   ],
+   [
+    "Polly",
+    177
+   ],
+   [
+    "Territorial Pissings",
+    143
+   ],
+   [
+    "Drain You",
+    224
+   ],
+   [
+    "Lounge Act",
+    157
+   ],
+   [
+    "Stay Away",
+    212
+   ],
+   [
+    "On A Plain",
+    196
+   ],
+   [
+    "Something In The Way",
+    232
+   ],
+   [
+    "Endless, Nameless",
+    403
+   ]
+  ]
+ },
  "Queen|Greatest Hits II": {
   "src": "itunes",
   "id": 6781074383,
@@ -2398,26 +2590,70 @@
  },
  "Red Hot Chili Peppers|Californication": {
   "src": "itunes",
-  "id": 208036484,
-  "album": "Dani California - EP",
+  "id": 945575406,
+  "album": "Californication (Remastered)",
   "artist": "Red Hot Chili Peppers",
-  "score": 0.738,
+  "score": 1.0,
   "tracks": [
    [
-    "Dani California",
-    282
+    "Around the World",
+    239
    ],
    [
-    "Whatever We Want",
-    287
+    "Parallel Universe",
+    271
    ],
    [
-    "Lately",
-    175
+    "Scar Tissue",
+    217
    ],
    [
-    "Million Miles of Water",
-    245
+    "Otherside",
+    256
+   ],
+   [
+    "Get On Top",
+    198
+   ],
+   [
+    "Californication",
+    321
+   ],
+   [
+    "Easily",
+    231
+   ],
+   [
+    "Porcelain",
+    164
+   ],
+   [
+    "Emit Remmus",
+    240
+   ],
+   [
+    "I Like Dirt",
+    158
+   ],
+   [
+    "This Velvet Glove",
+    225
+   ],
+   [
+    "Savior",
+    292
+   ],
+   [
+    "Purple Stain",
+    253
+   ],
+   [
+    "Right On Time",
+    112
+   ],
+   [
+    "Road Trippin'",
+    206
    ]
   ]
  },
@@ -2504,14 +2740,62 @@
  },
  "Green Day|American Idiot": {
   "src": "itunes",
-  "id": 451501585,
-  "album": "Captain America by Green Day Movie Soundtrack American Idiot Parody - Single",
-  "artist": "Screen Team",
-  "score": 0.765,
+  "id": 1161539183,
+  "album": "American Idiot",
+  "artist": "Green Day",
+  "score": 1.0,
   "tracks": [
    [
-    "Captain America by Green Day Movie Soundtrack American Idiot Parody",
-    169
+    "American Idiot",
+    175
+   ],
+   [
+    "Jesus of Suburbia",
+    549
+   ],
+   [
+    "Holiday",
+    233
+   ],
+   [
+    "Boulevard of Broken Dreams",
+    261
+   ],
+   [
+    "Are We the Waiting",
+    163
+   ],
+   [
+    "St. Jimmy",
+    175
+   ],
+   [
+    "Give Me Novacaine",
+    206
+   ],
+   [
+    "She's a Rebel",
+    120
+   ],
+   [
+    "Extraordinary Girl",
+    214
+   ],
+   [
+    "Letterbomb",
+    246
+   ],
+   [
+    "Wake Me Up When September Ends",
+    286
+   ],
+   [
+    "Homecoming",
+    559
+   ],
+   [
+    "Whatsername",
+    253
    ]
   ]
  },
@@ -2817,19 +3101,6 @@
    ]
   ]
  },
- "Cream|Sunshine of Your Love (сборник)": {
-  "src": "itunes",
-  "id": 1702101581,
-  "album": "Sunshine of Your Love: An Acoustic Tribute to Cream (feat. Joe Bonamassa & Bernie Marsden) - Single",
-  "artist": "Heavenly Cream",
-  "score": 0.9,
-  "tracks": [
-   [
-    "Sunshine of Your Love: An Acoustic Tribute to Cream (feat. Joe Bonamassa & Bernie Marsden)",
-    289
-   ]
-  ]
- },
  "Various Artists|Hits & Soul Vol. 3": null,
  "James Brown|Sex Machine Today": {
   "src": "itunes",
@@ -3102,58 +3373,78 @@
  },
  "Various Artists|Saturday Night Fever (OST)": {
   "src": "itunes",
-  "id": 1452286001,
-  "album": "Saturday Night Fever (1998 Original Cast Recording)",
+  "id": 1445668458,
+  "album": "Saturday Night Fever (The Original Movie Soundtrack)",
   "artist": "Various Artists",
-  "score": 0.855,
+  "score": 1.0,
   "tracks": [
    [
-    "Staying Alive",
-    294
-   ],
-   [
-    "Boogie Shoes",
-    134
-   ],
-   [
-    "If I Can't Have You",
-    143
-   ],
-   [
-    "It's My Neighbourhood",
-    206
-   ],
-   [
-    "Night Fever",
-    215
-   ],
-   [
-    "What Kind of Fool",
-    217
-   ],
-   [
-    "Jive Talkin'",
-    159
-   ],
-   [
-    "Tragedy",
-    234
-   ],
-   [
-    "Immortality",
-    246
-   ],
-   [
-    "You Should Be Dancing",
-    210
+    "Stayin' Alive",
+    284
    ],
    [
     "How Deep Is Your Love",
-    173
+    244
+   ],
+   [
+    "Night Fever",
+    212
+   ],
+   [
+    "More Than a Woman",
+    196
+   ],
+   [
+    "If I Can't Have You",
+    178
+   ],
+   [
+    "A Fifth of Beethoven",
+    183
+   ],
+   [
+    "More Than a Woman",
+    196
+   ],
+   [
+    "Manhattan Skyline",
+    283
+   ],
+   [
+    "Calypso Breakdown",
+    470
+   ],
+   [
+    "Night On Disco Mountain",
+    312
+   ],
+   [
+    "Open Sesame",
+    240
+   ],
+   [
+    "Jive Talkin'",
+    223
+   ],
+   [
+    "You Should Be Dancing",
+    254
+   ],
+   [
+    "Boogie Shoes",
+    136
+   ],
+   [
+    "Salsation",
+    231
+   ],
+   [
+    "K-Jee",
+    253
    ],
    [
     "Disco Inferno",
-    212
+    651
    ]
   ]
  },
@@ -3688,17 +3979,52 @@
   ]
  },
  "Bigsby × Nobody Knows × Porto Banda|Bee Gin": null,
- "Gorillaz|Cracker Island": null,
- "Ray Charles|Let the Good Times Roll": {
+ "Gorillaz|Cracker Island": {
   "src": "itunes",
-  "id": 1881492539,
-  "album": "Let The Good Times Roll - Single",
-  "artist": "Ray Charles & The Count Basie Orchestra",
-  "score": 0.9,
+  "id": 1641561652,
+  "album": "Cracker Island",
+  "artist": "Gorillaz",
+  "score": 1.0,
   "tracks": [
    [
-    "Let The Good Times Roll",
-    179
+    "Cracker Island (feat. Thundercat)",
+    214
+   ],
+   [
+    "Oil (feat. Stevie Nicks)",
+    230
+   ],
+   [
+    "The Tired Influencer",
+    211
+   ],
+   [
+    "Silent Running (feat. Adeleye Omotayo)",
+    266
+   ],
+   [
+    "New Gold (feat. Bootie Brown & Tame Impala)",
+    215
+   ],
+   [
+    "Baby Queen",
+    220
+   ],
+   [
+    "Tarantula",
+    212
+   ],
+   [
+    "Tormenta (feat. Bad Bunny)",
+    193
+   ],
+   [
+    "Skinny Ape",
+    281
+   ],
+   [
+    "Possession Island (feat. Beck)",
+    206
    ]
   ]
  },
@@ -6791,26 +7117,50 @@
  },
  "The Prodigy|The Fat of the Land": {
   "src": "itunes",
-  "id": 1672436595,
-  "album": "The Fat of the Land 25th Anniversary - Remixes - EP",
+  "id": 500162127,
+  "album": "The Fat of the Land",
   "artist": "The Prodigy",
-  "score": 0.9,
+  "score": 1.0,
   "tracks": [
    [
-    "Breathe (Mefjus & Camo & Krooked Remix)",
-    225
+    "Smack My Bitch Up",
+    343
    ],
    [
-    "Diesel Power (Gydra Remix)",
-    279
+    "Breathe",
+    336
    ],
    [
-    "Firestarter (Andy C Remix)",
-    232
+    "Diesel Power",
+    258
    ],
    [
-    "Mindfields (René LaVice Remix)",
-    237
+    "Funky Shit",
+    316
+   ],
+   [
+    "Serial Thrilla",
+    311
+   ],
+   [
+    "Mindfields",
+    340
+   ],
+   [
+    "Narayan",
+    546
+   ],
+   [
+    "Firestarter",
+    280
+   ],
+   [
+    "Climbatize",
+    398
+   ],
+   [
+    "Fuel My Fire",
+    259
    ]
   ]
  },
@@ -7020,14 +7370,70 @@
  "Fatboy Slim|Back to Mine": null,
  "Gorillaz|Gorillaz (s/t)": {
   "src": "itunes",
-  "id": 1563763839,
-  "album": "Humanz (Gorillaz 20 Mix) - Single",
+  "id": 850576570,
+  "album": "Gorillaz",
   "artist": "Gorillaz",
-  "score": 0.9,
+  "score": 1.0,
   "tracks": [
    [
-    "Humanz (Gorillaz 20 Mix)",
-    215
+    "Re-Hash",
+    220
+   ],
+   [
+    "5/4",
+    162
+   ],
+   [
+    "Tomorrow Comes Today",
+    194
+   ],
+   [
+    "New Genius (Brother)",
+    240
+   ],
+   [
+    "Clint Eastwood",
+    343
+   ],
+   [
+    "Man Research (Clapper)",
+    273
+   ],
+   [
+    "Punk",
+    99
+   ],
+   [
+    "Sound Check (Gravity)",
+    283
+   ],
+   [
+    "Double Bass",
+    287
+   ],
+   [
+    "Rock the House",
+    249
+   ],
+   [
+    "19-2000",
+    208
+   ],
+   [
+    "Latin Simone (Que Pasa Contigo)",
+    219
+   ],
+   [
+    "Starshine",
+    214
+   ],
+   [
+    "Slow Country",
+    218
+   ],
+   [
+    "M1 A1",
+    242
    ]
   ]
  },
@@ -7439,7 +7845,63 @@
   ]
  },
  "Belpaese|Belpaese 06 (12\")": null,
- "Tyler, the Creator|Igor": null,
+ "Tyler, the Creator|Igor": {
+  "src": "itunes",
+  "id": 1463409338,
+  "album": "IGOR",
+  "artist": "Tyler, The Creator",
+  "score": 1.0,
+  "tracks": [
+   [
+    "IGOR'S THEME",
+    201
+   ],
+   [
+    "EARFQUAKE",
+    190
+   ],
+   [
+    "I THINK",
+    212
+   ],
+   [
+    "EXACTLY WHAT YOU RUN FROM YOU END UP CHASING",
+    15
+   ],
+   [
+    "RUNNING OUT OF TIME",
+    177
+   ],
+   [
+    "NEW MAGIC WAND",
+    195
+   ],
+   [
+    "A BOY IS A GUN",
+    210
+   ],
+   [
+    "PUPPET",
+    179
+   ],
+   [
+    "WHAT'S GOOD",
+    206
+   ],
+   [
+    "GONE, GONE / THANK YOU",
+    375
+   ],
+   [
+    "I DON'T LOVE YOU ANYMORE",
+    161
+   ],
+   [
+    "ARE WE STILL FRIENDS?",
+    265
+   ]
+  ]
+ },
  "Beastie Boys|Music (сборник)": null,
  "Geju|Edits": null,
  "Mac Miller|Swimming in Circles": null,
@@ -7790,6 +8252,55 @@
    [
     "Oh No",
     301
+   ]
+  ]
+ },
+ "Future Islands|Singles": {
+  "src": "itunes",
+  "id": 791124020,
+  "album": "Singles",
+  "artist": "Future Islands",
+  "score": 1.0,
+  "tracks": [
+   [
+    "Seasons (Waiting On You)",
+    226
+   ],
+   [
+    "Spirit",
+    262
+   ],
+   [
+    "Sun in the Morning",
+    228
+   ],
+   [
+    "Doves",
+    208
+   ],
+   [
+    "Back in the Tall Grass",
+    255
+   ],
+   [
+    "A Song for Our Grandfathers",
+    295
+   ],
+   [
+    "Light House",
+    287
+   ],
+   [
+    "Like the Moon",
+    280
+   ],
+   [
+    "Fall From Grace",
+    255
+   ],
+   [
+    "A Dream of You and Me",
+    239
    ]
   ]
  }
