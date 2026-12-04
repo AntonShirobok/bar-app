@@ -2691,7 +2691,6 @@
    ]
   ]
  },
- "Bring Me The Horizon|Sempiternal": null,
  "David Bowie|Legacy": {
   "src": "itunes",
   "id": 1155606909,
@@ -2818,7 +2817,6 @@
    ]
   ]
  },
- "Nothing But Thieves|Broken Machine": null,
  "Cream|Sunshine of Your Love (сборник)": {
   "src": "itunes",
   "id": 1702101581,
@@ -7689,7 +7687,7 @@
    ]
   ]
  },
- "Kings of Leon|уточнить название": {
+ "Kings of Leon|Only by the Night": {
   "src": "itunes",
   "id": 290302885,
   "album": "Only By the Night",
@@ -7742,56 +7740,56 @@
    ]
   ]
  },
- "Kings of Leon|Only by the Night": {
+ "Bring Me The Horizon|That's the Spirit": {
   "src": "itunes",
-  "id": 290302885,
-  "album": "Only By the Night",
-  "artist": "Kings of Leon",
+  "id": 1022197503,
+  "album": "That's the Spirit",
+  "artist": "Bring Me The Horizon",
   "score": 1.0,
   "tracks": [
    [
-    "Closer",
-    237
+    "Doomed",
+    276
    ],
    [
-    "Crawl",
-    246
+    "Happy Song",
+    240
    ],
    [
-    "Sex On Fire",
-    203
+    "Throne",
+    192
    ],
    [
-    "Use Somebody",
+    "True Friends",
+    232
+   ],
+   [
+    "Follow You",
     231
    ],
    [
-    "Manhattan",
-    204
+    "What You Need",
+    252
    ],
    [
-    "Revelry",
-    202
+    "Avalanche",
+    262
    ],
    [
-    "17",
-    185
+    "Run",
+    223
    ],
    [
-    "Notion",
-    181
+    "Drown (New)",
+    222
    ],
    [
-    "I Want You",
-    307
+    "Blasphemy",
+    275
    ],
    [
-    "Be Somebody",
-    227
-   ],
-   [
-    "Cold Desert",
-    335
+    "Oh No",
+    301
    ]
   ]
  }
