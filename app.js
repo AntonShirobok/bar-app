@@ -586,6 +586,8 @@ async function renderTK() {
   drawTKList();
 }
 function norm(s) { return s.toLowerCase().replace(/ё/g, "е"); }
+/** 1 заявка, 2 заявки, 5 заявок */
+function plural(n, one, few, many) { const a = n % 100, b = n % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b > 1 && b < 5 ? few : many; }
 function drawTKList() {
   const d = S.tk, f = S.tkf;
   let list;
@@ -1253,7 +1255,7 @@ ACT.gPick = async ds => {
 const isVipRole = r => r === "ВИП-гость" || r === "гость";
 // Админка: стартовый экран — плитки-разделы, внутри — список людей. Открывается из сохранённых данных.
 const ADMIN_CATS = {
-  new: { icon: "🔔", title: "Заявки", hint: "Ждут твоего разрешения", test: u => !u.owner && u.status === "pending" },
+  users: { icon: "👥", title: "Пользователи", hint: "Все, кто заходил, и заявки", test: u => !u.owner },
   staff: { icon: "🧑‍🍳", title: "Сотрудники", hint: "Все, у кого роль не «ВИП-гость»", test: u => u.status === "approved" && (u.owner || (u.role && !isVipRole(u.role))) },
   guests: { icon: "🍽", title: "ВИП-гости", hint: "Видят меню, винил и Грязнульки", test: u => !u.owner && u.status === "approved" && (!u.role || isVipRole(u.role)) },
   closed: { icon: "🚫", title: "Доступ закрыт", hint: "Бот им ничего не показывает", test: u => u.status === "rejected" },
@@ -1267,7 +1269,8 @@ function drawAdminHome() {
   const t = (act, key, icon, title, sub, warn) => `<div class="tile" data-act="${act}" data-c="${key}">
     <div class="ticon">${icon}</div><div class="t">${title}</div><div class="muted small">${sub}</div>${warn ? '<span class="dotwarn"></span>' : ""}</div>`;
   view.innerHTML = `<div class="tiles">
-    ${t("aCat", "new", ADMIN_CATS.new.icon, "Заявки", n("new") ? `<b>${n("new")}</b> ждут` : "нет", n("new") > 0)}
+    ${(() => { const p = a.users.filter(u => !u.owner && u.status === "pending").length;
+      return t("aCat", "users", ADMIN_CATS.users.icon, "Пользователи", p ? `<b>${p}</b> ${plural(p, "заявка", "заявки", "заявок")}` : `${n("users")} чел.`, p > 0); })()}
     ${t("aCat", "staff", ADMIN_CATS.staff.icon, "Сотрудники", `${n("staff")} чел.`)}
     ${t("aCat", "guests", ADMIN_CATS.guests.icon, "ВИП-гости", `${n("guests")} чел.`)}
     ${t("aCat", "closed", ADMIN_CATS.closed.icon, "Доступ закрыт", `${n("closed")} чел.`)}
@@ -1403,22 +1406,44 @@ ACT.sfPublish = async (ds, el) => {
   catch (e) { toast(e.message); el.disabled = false; }
 };
 
+/** Гостевой вход: заходил сам, владелец не пускал и не закрывал. */
+const isVisitorRow = u => !u.owner && !["approved", "pending", "rejected"].includes(u.status);
+/** Метка человека в списках админки. */
+function userTag(u) {
+  if (u.owner) return '<span class="tag">владелец</span>';
+  if (u.status === "pending") return '<span class="tag warn">заявка</span>';
+  if (u.status === "rejected") return '<span class="tag bad">закрыт</span>';
+  if (isVisitorRow(u)) return '<span class="tag">гостевой вход</span>';
+  return `<span class="tag">${h(u.role || "ВИП-гость")}</span>`;
+}
 function renderAdminList(cat) {
-  const c = ADMIN_CATS[cat];
+  const c = ADMIN_CATS[cat], withSearch = cat === "users";
   setHead(c.title, c.hint);
-  const draw = () => {
-    const list = S.adm.users.filter(c.test);
-    if (!list.length) { view.innerHTML = `<div class="card">${empty(c.icon, "Здесь пока никого")}</div>`; return; }
-    view.innerHTML = `<div class="card" style="padding:0"><div class="list" style="margin:0">${list.map(u => {
-      const tag = u.owner ? '<span class="tag">владелец</span>' : u.status === "rejected" ? '<span class="tag bad">закрыт</span>'
-        : `<span class="tag">${h(u.role || "ВИП-гость")}</span>`;
-      const linked = h([u.schedule_name, u.tips_name].filter(Boolean).join(" · ") || "не связан с таблицами");
-      const quick = u.status === "pending" ? `<div class="btns" style="gap:4px;flex:none"><button class="btn sm" data-act="aUser" data-id="${u.id}" data-ok="1">Пустить</button>
-        <button class="btn sm danger" data-act="aUser" data-id="${u.id}" data-ok="0">✕</button></div>` : '<span class="chev"></span>';
-      return `<div class="item tap" data-act="aEdit" data-id="${u.id}"><div class="ava">${h(initials(u.name))}</div>
+  const row = u => {
+    const linked = isVisitorRow(u) ? (u.requested ? `впервые ${h(u.requested.slice(8, 10) + "." + u.requested.slice(5, 7))}` : "")
+      : h([u.schedule_name, u.tips_name].filter(Boolean).join(" · ") || "не связан с таблицами");
+    const quick = u.status === "pending" ? `<div class="btns" style="gap:4px;flex:none"><button class="btn sm" data-act="aUser" data-id="${u.id}" data-ok="1">Пустить</button>
+        <button class="btn sm danger" data-act="aUser" data-id="${u.id}" data-ok="0">✕</button></div>`
+      : isVisitorRow(u) ? `<button class="btn sm" style="flex:none" data-act="aUser" data-id="${u.id}" data-ok="1">В ВИП</button>` : '<span class="chev"></span>';
+    return `<div class="item tap" data-act="aEdit" data-id="${u.id}"><div class="ava">${h(initials(u.name))}</div>
         <div class="grow"><div class="t">${h(u.name || "Без имени")} ${u.username ? `<span class="muted small">@${h(u.username)}</span>` : ""}</div>
-        <div class="s">${u.status === "pending" ? '<span class="tag warn">заявка</span>' : tag} ${linked}</div></div>${quick}</div>`;
-    }).join("")}</div></div><div class="muted small" style="text-align:center">Нажми на человека, чтобы назначить роль и имена в таблицах.</div>`;
+        <div class="s">${userTag(u)} ${linked}</div></div>${quick}</div>`;
+  };
+  const drawList = () => {
+    const q = withSearch ? norm(S.admQ || "") : "";
+    const all = S.adm.users.filter(c.test);
+    const list = q ? all.filter(u => [u.name, u.username, "@" + (u.username || ""), u.schedule_name, u.tips_name, u.role, String(u.id)]
+      .some(x => x && norm(x).includes(q))) : all;
+    $("#aList").innerHTML = list.length ? `<div class="card" style="padding:0"><div class="list" style="margin:0">${list.map(row).join("")}</div></div>`
+      : `<div class="card">${empty(q ? "🔍" : c.icon, q ? "Никого не нашёл" : "Здесь пока никого")}</div>`;
+  };
+  const draw = () => {
+    if (!$("#aList")) {
+      view.innerHTML = `${withSearch ? `<input class="search" id="aq" type="search" placeholder="Имя, @ник, роль" autocomplete="off" enterkeyhint="search" value="${h(S.admQ || "")}">` : ""}
+        <div id="aList"></div><div class="muted small" style="text-align:center">${withSearch ? "«В ВИП» — откроет меню, винил и Грязнульки. " : ""}Нажми на человека, чтобы назначить роль и имена в таблицах.</div>`;
+      if (withSearch) $("#aq").addEventListener("input", e => { S.admQ = e.target.value; drawList(); });
+    }
+    drawList();
   };
   if (S.adm) draw();
   fresh("adm", "admin_overview", {}, d => { S.adm = d; draw(); });
@@ -1554,6 +1579,7 @@ ACT.aUser = async (ds, el, e) => {
   try {
     await api("admin_user", { id, ok });
     toast(ok ? "Доступ открыт" : "Доступ закрыт");
+    S.stack[S.stack.length - 1]();  // список, запрошенный до записи, мог вернуть старый статус — перечитать
   } catch (er) {
     if (u) { Object.assign(u, prev); LS.set("adm", S.adm); S.stack[S.stack.length - 1](); }
     toast(er.message);
@@ -1575,12 +1601,12 @@ function drawAdminUser(p) {
   const sn = u.schedule_name || sg.schedule_name || "", tn = u.tips_name || sg.tips_name || "";
   const rl = u.role && !isVipRole(u.role) ? u.role : (sg.role || u.role || "");
   const hint = (c, s) => !c && s ? ' <span class="tag warn">подсказка</span>' : "";
-  const status = u.owner ? "владелец" : ({ approved: "есть доступ", pending: "ждёт разрешения", rejected: "доступ закрыт" }[u.status] || "—");
+  const status = u.owner ? "владелец" : ({ approved: "есть доступ", pending: "ждёт разрешения", rejected: "доступ закрыт" }[u.status] || "гостевой вход, без доступа");
   view.innerHTML = `<div class="card row" style="gap:12px"><div class="ava big">${h(initials(u.name))}</div>
     <div class="grow"><h3>${h(u.name || "Без имени")}</h3><div class="muted small">${u.username ? "@" + h(u.username) + " · " : ""}${status}</div></div></div>
     ${u.owner ? "" : `<div class="btns" style="margin-bottom:10px">${u.status === "approved"
       ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Закрыть доступ</button>`
-      : `<button class="btn" data-act="aUser" data-id="${u.id}" data-ok="1">${u.status === "pending" ? "Пустить" : "Открыть доступ"}</button>
+      : `<button class="btn" data-act="aUser" data-id="${u.id}" data-ok="1">${u.status === "pending" ? "Пустить" : isVisitorRow(u) ? "Сделать ВИП-гостем" : "Открыть доступ"}</button>
          ${u.status === "pending" ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Отклонить</button>` : ""}`}</div>`}
     <div class="card">
       <label class="l" style="margin-top:0">Роль${hint(u.role && !isVipRole(u.role) ? u.role : "", sg.role)}</label>
