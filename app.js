@@ -1434,9 +1434,23 @@ function renderAdminList(cat) {
     const all = S.adm.users.filter(c.test);
     const list = q ? all.filter(u => [u.name, u.username, "@" + (u.username || ""), u.schedule_name, u.tips_name, u.role, String(u.id)]
       .some(x => x && norm(x).includes(q))) : all;
-    $("#aList").innerHTML = list.length ? `<div class="card" style="padding:0"><div class="list" style="margin:0">${list.map(row).join("")}</div></div>`
-      : `<div class="card">${empty(q ? "🔍" : c.icon, q ? "Никого не нашёл" : "Здесь пока никого")}</div>`;
+    if (!list.length) { $("#aList").innerHTML = `<div class="card">${empty(q ? "🔍" : c.icon, q ? "Никого не нашёл" : "Здесь пока никого")}</div>`; return; }
+    if (!withSearch) { $("#aList").innerHTML = `<div class="card" style="padding:0"><div class="list" style="margin:0">${list.map(row).join("")}</div></div>`; return; }
+    // «Пользователи»: группы-раскрывашки; «В системе» и «Доступ закрыт» свёрнуты, при поиске раскрываются сами
+    S.admOpen = S.admOpen || new Set(["pending", "visitor"]);
+    const groupOf = u => u.status === "pending" ? "pending" : u.status === "approved" ? "in" : u.status === "rejected" ? "closed" : "visitor";
+    const groups = [["pending", "🔔 Заявки"], ["visitor", "👋 Гостевой вход"], ["in", "✅ В системе"], ["closed", "🚫 Доступ закрыт"]];
+    $("#aList").innerHTML = groups.map(([k, title]) => {
+      const g = list.filter(u => groupOf(u) === k);
+      if (!g.length) return "";
+      const open = q || S.admOpen.has(k);
+      const sub = k === "in" ? (() => { const v = g.filter(u => isVipRole(u.role || "ВИП-гость")).length; return `сотрудники ${g.length - v} · ВИП ${v}`; })() : "";
+      return `<div class="card acc ${open ? "open" : ""}"><button class="acc-h" data-act="aGrp" data-k="${k}">
+        <span class="grow"><b>${title}</b>${sub ? `<span class="muted small"> · ${sub}</span>` : ""}</span><span class="muted small num">${g.length}</span><span class="acc-c"></span></button>
+        ${open ? `<div class="list" style="margin:0">${g.map(row).join("")}</div>` : ""}</div>`;
+    }).join("");
   };
+  if (withSearch) S.admRedraw = drawList;
   const draw = () => {
     if (!$("#aList")) {
       view.innerHTML = `${withSearch ? `<input class="search" id="aq" type="search" placeholder="Имя, @ник, роль" autocomplete="off" enterkeyhint="search" value="${h(S.admQ || "")}">` : ""}
@@ -1585,6 +1599,7 @@ ACT.aUser = async (ds, el, e) => {
     toast(er.message);
   }
 };
+ACT.aGrp = ds => { if (S.admQ) return; S.admOpen.has(ds.k) ? S.admOpen.delete(ds.k) : S.admOpen.add(ds.k); S.admRedraw && S.admRedraw(); };
 ACT.aEdit = (ds, el, e) => { if (e.target.closest("button")) return; push(() => renderAdminUser(Number(ds.id))); };
 
 /** Экран сотрудника: доступ, роль, имя в графике и в таблице чаевых. Подсказки — по графику. */
