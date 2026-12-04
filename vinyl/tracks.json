@@ -7688,5 +7688,111 @@
     123
    ]
   ]
+ },
+ "Kings of Leon|уточнить название": {
+  "src": "itunes",
+  "id": 290302885,
+  "album": "Only By the Night",
+  "artist": "Kings of Leon",
+  "score": 1.0,
+  "tracks": [
+   [
+    "Closer",
+    237
+   ],
+   [
+    "Crawl",
+    246
+   ],
+   [
+    "Sex On Fire",
+    203
+   ],
+   [
+    "Use Somebody",
+    231
+   ],
+   [
+    "Manhattan",
+    204
+   ],
+   [
+    "Revelry",
+    202
+   ],
+   [
+    "17",
+    185
+   ],
+   [
+    "Notion",
+    181
+   ],
+   [
+    "I Want You",
+    307
+   ],
+   [
+    "Be Somebody",
+    227
+   ],
+   [
+    "Cold Desert",
+    335
+   ]
+  ]
+ },
+ "Kings of Leon|Only by the Night": {
+  "src": "itunes",
+  "id": 290302885,
+  "album": "Only By the Night",
+  "artist": "Kings of Leon",
+  "score": 1.0,
+  "tracks": [
+   [
+    "Closer",
+    237
+   ],
+   [
+    "Crawl",
+    246
+   ],
+   [
+    "Sex On Fire",
+    203
+   ],
+   [
+    "Use Somebody",
+    231
+   ],
+   [
+    "Manhattan",
+    204
+   ],
+   [
+    "Revelry",
+    202
+   ],
+   [
+    "17",
+    185
+   ],
+   [
+    "Notion",
+    181
+   ],
+   [
+    "I Want You",
+    307
+   ],
+   [
+    "Be Somebody",
+    227
+   ],
+   [
+    "Cold Desert",
+    335
+   ]
+  ]
  }
 }
