@@ -63,8 +63,17 @@ function loading() { view.innerHTML = '<div class="loader"></div>'; }
 function empty(icon, text) { return `<div class="empty"><span class="e">${icon}</span>${text}</div>`; }
 
 /** Запрос к Apps Script: POST {action, initData, ...}. text/plain — чтобы браузер не делал лишний preflight. */
+/**
+ * Адрес скрипта: страница общая для всех заведений, бот кладёт id скрипта заведения в адрес (?s=…).
+ * Берём только скрипт Google (script.google.com) — чужой сервер подставить нельзя. Нет ?s= — из config.js.
+ */
+const API_URL = (() => {
+  const s = new URLSearchParams(location.search).get("s") || "";
+  return /^AKfy[\w-]{20,200}$/.test(s) ? `https://script.google.com/macros/s/${s}/exec` : (window.BAR_CONFIG || {}).API_URL;
+})();
+
 async function api(action, params = {}) {
-  const url = (window.BAR_CONFIG || {}).API_URL;
+  const url = API_URL;
   if (!url) { const err = new Error("Приложение ещё не настроено: нет адреса скрипта в config.js"); err.status = 500; throw err; }
   let r;
   try {
