@@ -31,8 +31,17 @@ const MGEN = ["января", "февраля", "марта", "апреля", "�
 const S = { me: null, tab: "home", tk: null, stack: [], sched: { offset: 0, day: null }, menuMode: "bar",
             money: { offset: 0, week: 0 }, tkf: { sheet: 0, q: "", pf: false }, stockAll: false, alFilter: new Set() };
 
-/** Настройки заведения с сервера (S.me.cfg). Нет cfg (старый сервер) — всё как у Bus. */
-const CFG_DEFAULT = {
+/**
+ * id скрипта заведения из ссылки (?s=…): страница общая для всех заведений. Берём только скрипт Google.
+ * Пусто — страница Bus (адрес скрипта из config.js).
+ */
+const SRV = (() => { const s = new URLSearchParams(location.search).get("s") || ""; return /^AKfy[\w-]{20,200}$/.test(s) ? s : ""; })();
+
+/** Настройки заведения с сервера (S.me.cfg). Нет cfg (старый сервер Bus) — всё как у Bus; у заведения — ничего от Bus. */
+const CFG_DEFAULT = SRV ? {
+  bar_name: "", modules: {}, checkin_title: "", friends_title: "Друзья", counters: [],
+  guest_role: "гость бара", bar_roles: [], waiter_roles: [], closes_at: 1,
+} : {
   bar_name: "Bus", modules: {}, checkin_title: "Грязнульки", friends_title: "BusBro",
   counters: [{ key: "highball", title: "Хайболов выпито", icon: "🥃" }, { key: "champagne", title: "Шампейн шауэров", icon: "🍾" }],
   guest_role: "ВИП-гость", bar_roles: [], waiter_roles: [], closes_at: 1,
@@ -67,10 +76,7 @@ function empty(icon, text) { return `<div class="empty"><span class="e">${icon}<
  * Адрес скрипта: страница общая для всех заведений, бот кладёт id скрипта заведения в адрес (?s=…).
  * Берём только скрипт Google (script.google.com) — чужой сервер подставить нельзя. Нет ?s= — из config.js.
  */
-const API_URL = (() => {
-  const s = new URLSearchParams(location.search).get("s") || "";
-  return /^AKfy[\w-]{20,200}$/.test(s) ? `https://script.google.com/macros/s/${s}/exec` : (window.BAR_CONFIG || {}).API_URL;
-})();
+const API_URL = SRV ? `https://script.google.com/macros/s/${SRV}/exec` : (window.BAR_CONFIG || {}).API_URL;
 
 async function api(action, params = {}) {
   const url = API_URL;
@@ -89,9 +95,12 @@ function fail(e) { view.innerHTML = empty("😕", h(e.message)); }
 
 // Кэш на телефоне: экран сразу рисуется из прошлых данных, свежие подтягиваются в фоне.
 const UID = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || "x";
+// Bus и все заведения — на одном адресе (github.io), хранилище у телефона общее: у заведения свой ключ,
+// иначе при открытии на миг рисуется кэш Bus. У Bus ключ прежний — его кэш не теряется.
+const LS_PREFIX = SRV ? `bar:${SRV.slice(-16)}:${UID}:` : `bar:${UID}:`;
 const LS = {
-  get(k) { try { return JSON.parse(localStorage.getItem(`bar:${UID}:${k}`)); } catch (e) { return null; } },
-  set(k, v) { try { localStorage.setItem(`bar:${UID}:${k}`, JSON.stringify(v)); } catch (e) {} },
+  get(k) { try { return JSON.parse(localStorage.getItem(LS_PREFIX + k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(LS_PREFIX + k, JSON.stringify(v)); } catch (e) {} },
 };
 S.tok = 0;
 /** Нарисовать из кэша (если есть), запросить свежее и перерисовать, если пользователь ещё на этом экране и данные изменились. */
