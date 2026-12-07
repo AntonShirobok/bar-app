@@ -1011,7 +1011,7 @@ function renderMore() {
     mod("checkin") && tile("bar", "🍻", h(cfg().checkin_title), "кто сейчас в баре"),
     mod("menu") && tile("allergens", "🥜", "Аллергены", "фильтр «без…»"),
     S.me.is_owner && tile("admin", "🔐", "Админ", "люди, зарплаты"),
-    tile("web", "💻", "Компьютер", WEB ? "вы вошли здесь · выйти" : "открыть в браузере"),
+    (S.me.can_web || WEB) && tile("web", "💻", "Компьютер", WEB ? "вы вошли здесь · выйти" : "открыть в браузере"),
     devItems().length && tile("dev", "🚧", "В разработке", devItems().map(d => d.title).join(", "))]);
   html += `
     <div class="card" style="margin-top:14px"><h2>Тема</h2><div class="seg theme">${[["auto", WEB ? "Как в системе" : "Как в Telegram"], ["light", "Светлая"], ["dark", "Тёмная"]]
@@ -1804,7 +1804,18 @@ function drawAdminUser(p) {
       <input class="f num" id="uRate" type="number" inputmode="numeric" min="0" step="10" value="${p.rate.personal ? p.rate.rate : ""}" placeholder="по роли: ${p.rate.role_rate || 0}">
       <div class="muted small" style="margin-top:4px">Пусто — ставка роли (Админ → Деньги → Ставка за час). Сейчас считает деньги официантов.</div>` : ""}
       <button class="btn" data-act="aSaveUser" data-id="${u.id}">Сохранить</button></div>
+    ${!u.owner && u.status === "approved" ? `<div class="card row between"><div class="grow"><div class="t">💻 Вход с компьютера</div>
+      <div class="muted small">Сможет открыть приложение в браузере через бота. Выключите — его входы на компьютерах закроются сразу.</div></div>
+      <label class="switch"><input type="checkbox" id="uWeb" data-id="${u.id}" ${u.web ? "checked" : ""}><span></span></label></div>` : ""}
     ${tsCard(p, u)}`;
+  const w = $("#uWeb");
+  if (w) w.addEventListener("change", async () => {
+    try {
+      const r = await api("admin_web_access", { id: u.id, on: w.checked });
+      u.web = w.checked; if (cur) cur.web = w.checked;
+      toast(w.checked ? "Вход с компьютера открыт" : `Вход с компьютера закрыт${r.closed ? `, закрыто входов: ${r.closed}` : ""}`);
+    } catch (e) { w.checked = !w.checked; toast(e.message); }
+  });
 }
 function tsCard(p, u) {
   if (!p.can_hours && !p.timesheet) return "";
