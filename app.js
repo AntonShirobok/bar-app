@@ -1309,11 +1309,13 @@ function drawAdminHome() {
     ${mod("checkin") && cfg().counters.length ? t("aSec", "counters", "🥃", "Счётчики", h(cfg().counters.map(c => c.title).join(", "))) : ""}
     ${mod("tips") || mod("salary") || mod("waiters") ? t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет") : ""}
     ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", "Скрыть разделы и позиции") : ""}
+    ${t("aSec", "settings", "🛠", "Настройки бара", "Название, разделы, роли")}
     ${t("aSec", "data", "⚙️", "Данные", a.bot_online ? "бот на связи" : "бот не на связи", !a.bot_online)}
   </div>`;
 }
 ACT.aCat = ds => push(() => renderAdminList(ds.c));
-ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" ? renderAdminCounters : ds.c === "menu" ? renderAdminMenu : renderAdminData);
+ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" ? renderAdminCounters : ds.c === "menu" ? renderAdminMenu
+  : ds.c === "settings" ? renderAdminSettings : renderAdminData);
 
 // ---------- админка: что показывать в меню ----------
 /** Разделы и позиции с переключателями: выключил — у всех пропало из меню (в таблицах ничего не меняется). */
@@ -1544,6 +1546,123 @@ function renderAdminData() {
     catch (er) { e.target.value = a.week.tab; toast(er.message); }
   });
 }
+
+// ---------- админка: настройки бара ----------
+/**
+ * Настройки заведения кнопками и полями — пишутся в лист «Настройки». Изменения копятся в черновике
+ * и уходят одной кнопкой «Сохранить»; уйти назад без сохранения — черновик пропадёт.
+ */
+async function renderAdminSettings() {
+  setHead("Настройки бара");
+  if (!S.st) loading();
+  try { S.st = { d: await api("admin_settings"), draft: {} }; } catch (e) { return fail(e); }
+  drawAdminSettings();
+}
+function stVal(key, item) { return key in S.st.draft ? S.st.draft[key] : item ? item.value : undefined; }
+function stModOn(key) {
+  const m = S.st.d.modules.find(x => x.key === key);
+  if (!m) return true;
+  const k = "MOD_" + key.toUpperCase();
+  return k in S.st.draft ? S.st.draft[k] : m.on;
+}
+function stRoles() { const it = S.st.d.groups.flatMap(g => g.items).find(i => i.key === "ROLES"); return stVal("ROLES", it) || []; }
+function drawAdminSettings() {
+  const d = S.st.d, dirty = Object.keys(S.st.draft).length;
+  const field = i => {
+    const v = stVal(i.key, i), help = i.help ? `<div class="muted small" style="margin-top:4px">${h(i.help)}</div>` : "";
+    const lab = `<label class="l">${h(i.label)}</label>`;
+    if (i.kind === "text") return `<div>${lab}<input class="f" data-st="${i.key}" value="${h(v)}" autocomplete="off">${help}</div>`;
+    if (i.kind === "num") return `<div>${lab}<input class="f num" style="max-width:120px" type="number" inputmode="numeric" min="${i.min ?? ""}" max="${i.max ?? ""}" data-st="${i.key}" value="${h(v)}">${help}</div>`;
+    if (i.kind === "area") return `<div>${lab}<textarea class="f" rows="3" data-st="${i.key}" placeholder="Пусто — стандартное">${h(v)}</textarea>${help}</div>`;
+    if (i.kind === "tags") return `<div>${lab}<div class="chips wrap">${(v || []).map((t, n) => `<span class="chip on">${h(t)}<button class="chipx" data-act="stTagDel" data-k="${i.key}" data-n="${n}" aria-label="Убрать">✕</button></span>`).join("") || '<span class="muted small">пусто</span>'}</div>
+      <div class="row"><input class="f" id="stAdd_${i.key}" placeholder="Добавить…" autocomplete="off" enterkeyhint="done"><button class="btn sm" data-act="stTagAdd" data-k="${i.key}">Добавить</button></div>${help}</div>`;
+    if (i.kind === "pick") { const pick = new Set(v || []);
+      return `<div>${lab}<div class="chips wrap">${stRoles().map(r => `<button class="chip ${pick.has(r) ? "on" : ""}" data-act="stPick" data-k="${i.key}" data-r="${h(r)}">${h(r)}</button>`).join("")}</div>${help}</div>`; }
+    return "";
+  };
+  const group = g => {
+    const items = g.items.filter(i => !i.mod || stModOn(i.mod));
+    return items.length ? `<div class="card"><h2>${h(g.title)}</h2>${items.map(field).join("")}</div>` : "";
+  };
+  const mods = `<div class="card"><h2>Разделы приложения</h2><div class="muted small">Выключенный раздел пропадает у всех. Данные в таблицах остаются.</div>
+    <div class="list" style="margin-top:6px">${d.modules.map(m => {
+      const on = stModOn(m.key), blocked = on && m.need.length && !m.need.every(n => { const x = d.modules.find(y => y.title === n); return x && stModOn(x.key); });
+      return `<div class="item"><div class="grow"><div class="t" style="${on ? "" : "color:var(--hint)"}">${h(m.title)}</div>
+        ${m.need.length ? `<div class="s">${blocked ? '<span class="tag warn">не работает</span> ' : ""}нужен раздел «${h(m.need.join("», «"))}»</div>` : ""}</div>
+        ${m.own ? '<span class="tag">только у вас</span>' : `<label class="switch"><input type="checkbox" data-stmod="${m.key}" ${on ? "checked" : ""}><span></span></label>`}</div>`;
+    }).join("")}</div></div>`;
+  const tables = d.tables.length || d.sheet_url ? `<div class="card"><h2>Таблицы</h2><div class="list">
+      ${d.tables.map(t => `<div class="item tap chev" data-act="link" data-url="${h(t.url)}"><div class="t">📄 ${h(t.title)}</div></div>`).join("")}
+      ${d.sheet_url ? `<div class="item tap chev" data-act="link" data-url="${h(d.sheet_url)}"><div class="grow"><div class="t">⚙️ Лист «Настройки»</div><div class="s">Все настройки списком — для тонкой правки</div></div></div>` : ""}</div>
+    ${d.can_look ? `<button class="btn ghost" data-act="stLook">🎨 Оформить таблицы заново</button><div class="muted small" style="margin-top:6px">Цвета, подсказки в заголовках и лист «Как заполнять». Данные не меняются.</div>` : ""}</div>` : "";
+  const warn = d.warnings && d.warnings.length ? `<div class="card"><h2>Проверьте</h2>${d.warnings.map(w => `<div class="small">⚠️ ${h(w)}</div>`).join("")}</div>` : "";
+  view.innerHTML = `${warn}${group(d.groups[0])}${mods}${d.groups.slice(1).map(group).join("")}${tables}
+    <div style="height:64px"></div>
+    <div class="savebar ${dirty ? "on" : ""}"><button class="btn" data-act="stSave">Сохранить изменения${dirty ? ` (${dirty})` : ""}</button></div>`;
+  view.querySelectorAll("[data-st]").forEach(inp => inp.addEventListener("input", () => {
+    const it = d.groups.flatMap(g => g.items).find(i => i.key === inp.dataset.st);
+    const v = it.kind === "num" ? (inp.value === "" ? "" : Number(inp.value)) : inp.value;
+    if (String(v) === String(it.value)) delete S.st.draft[it.key]; else S.st.draft[it.key] = v;
+    stBar();
+  }));
+  view.querySelectorAll("[data-stmod]").forEach(inp => inp.addEventListener("change", () => {
+    const m = d.modules.find(x => x.key === inp.dataset.stmod), k = "MOD_" + m.key.toUpperCase();
+    if (inp.checked === m.on) delete S.st.draft[k]; else S.st.draft[k] = inp.checked;
+    drawAdminSettings();
+  }));
+  view.querySelectorAll("input[id^=stAdd_]").forEach(inp => inp.addEventListener("keydown", e => { if (e.key === "Enter") ACT.stTagAdd({ k: inp.id.slice(6) }); }));
+}
+function stBar() {  // кнопка «Сохранить» без перерисовки — чтобы не терять фокус в поле
+  const n = Object.keys(S.st.draft).length, bar = view.querySelector(".savebar");
+  if (!bar) return;
+  bar.classList.toggle("on", n > 0);
+  bar.querySelector("button").textContent = "Сохранить изменения" + (n ? ` (${n})` : "");
+}
+function stSetList(key, list) {
+  const it = S.st.d.groups.flatMap(g => g.items).find(i => i.key === key);
+  if (JSON.stringify(list) === JSON.stringify(it.value)) delete S.st.draft[key]; else S.st.draft[key] = list;
+  if (key === "ROLES") S.st.d.groups.flatMap(g => g.items).filter(i => i.kind === "pick").forEach(p => {  // убранная роль уходит и из выборов
+    const cur = stVal(p.key, p) || [], keep = cur.filter(r => list.includes(r));
+    if (keep.length !== cur.length) S.st.draft[p.key] = keep;
+  });
+  drawAdminSettings();
+}
+ACT.stTagAdd = ds => {
+  const inp = $("#stAdd_" + ds.k), t = (inp && inp.value || "").trim().replace(/\s+/g, " ");
+  if (!t) return;
+  const it = S.st.d.groups.flatMap(g => g.items).find(i => i.key === ds.k), cur = stVal(ds.k, it) || [];
+  const add = t.split(",").map(x => x.trim()).filter(x => x && !cur.some(c => c.toLowerCase() === x.toLowerCase()));
+  if (!add.length) { toast("Уже есть"); return; }
+  stSetList(ds.k, cur.concat(add));
+  const again = $("#stAdd_" + ds.k); if (again) again.focus();
+};
+ACT.stTagDel = ds => {
+  const it = S.st.d.groups.flatMap(g => g.items).find(i => i.key === ds.k), cur = (stVal(ds.k, it) || []).slice();
+  cur.splice(+ds.n, 1);
+  stSetList(ds.k, cur);
+};
+ACT.stPick = ds => {
+  const it = S.st.d.groups.flatMap(g => g.items).find(i => i.key === ds.k), cur = stVal(ds.k, it) || [];
+  stSetList(ds.k, cur.includes(ds.r) ? cur.filter(r => r !== ds.r) : stRoles().filter(r => r === ds.r || cur.includes(r)));
+};
+ACT.stSave = async (ds, el) => {
+  if (!Object.keys(S.st.draft).length) return;
+  el.disabled = true;
+  try {
+    const r = await api("admin_settings_save", { values: S.st.draft });
+    S.st = { d: r, draft: {} };
+    if (r.cfg && S.me) S.me.cfg = r.cfg;  // название и разделы меняются в приложении сразу
+    toast(r.made && r.made.length ? `Сохранено. Создано: ${r.made.join(", ")}` : "Сохранено");
+    drawAdminSettings();
+  } catch (e) { toast(e.message); el.disabled = false; }
+};
+ACT.stLook = async (ds, el) => {
+  if (!confirm("Оформить таблицы бара заново? Поменяются только цвета, ширина колонок и подсказки — данные останутся.")) return;
+  el.disabled = true; el.textContent = "Оформляю… (до минуты)";
+  try { const r = await api("admin_tables_look"); toast(r.done.length ? "Готово: " + r.done.length + " табл." : "Таблиц нет"); }
+  catch (e) { toast(e.message); }
+  el.disabled = false; el.textContent = "🎨 Оформить таблицы заново";
+};
 
 /** Ставка за час по ролям. Сейчас считает деньги официантов; у барменов деньги — из «ТабельБот». */
 ACT.aRates = () => push(renderRates);
