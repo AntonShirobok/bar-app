@@ -397,3 +397,14 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
 .vn-lostopen .tx b, .vn-lostopen .tx span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vn-lostopen .tx span, .vn-lostopen .tx small { opacity: .7; font-size: 13px; }
 .vn-lostrow .btn { flex: none; }
+
+/* вход с компьютера */
+.webback { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 0 0 6px; cursor: pointer; display: block; }
+.weblogin { max-width: 440px; margin: 24px auto; text-align: center; padding: 22px 20px; }
+.weblogin h3 { margin: 6px 0 8px; font-size: 20px; }
+.wl-ic { font-size: 40px; }
+.wl-pin { font-size: 56px; font-weight: 800; letter-spacing: .08em; margin: 2px 0 10px; color: var(--accent); }
+.wl-steps { text-align: left; margin: 0 0 12px; padding-left: 20px; display: grid; gap: 8px; }
+.wl-steps .btn { text-decoration: none; text-align: center; }
+.wl-link { word-break: break-all; user-select: all; }
+.webback[hidden] { display: none; }

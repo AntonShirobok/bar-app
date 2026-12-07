@@ -2,7 +2,12 @@
 "use strict";
 const APP_VER = (document.currentScript && (document.currentScript.src.split("v=")[1] || "")) || "dev";  // номер из index.html — видно, свежая ли копия
 
-const tg = window.Telegram ? window.Telegram.WebApp : null;
+// В браузере на компьютере скрипт Telegram тоже есть, но без подписи: там tg = null, и всё идёт по-браузерному
+// (window.open, confirm, своя кнопка «Назад»), а вход — через бота (WEB, см. «вход с компьютера»).
+const TGW = window.Telegram ? window.Telegram.WebApp : null;
+const WEB = !(TGW && TGW.initData);
+const tg = WEB ? null : TGW;
+if (WEB) document.documentElement.dataset.web = "1";
 if (tg) { tg.ready(); tg.expand(); document.documentElement.dataset.tg = "1"; }
 
 /** Тема: auto — как в Telegram, light / dark — своя, сильнее телеграмной. Хранится на этом телефоне. */
@@ -78,23 +83,32 @@ function empty(icon, text) { return `<div class="empty"><span class="e">${icon}<
  */
 const API_URL = SRV ? `https://script.google.com/macros/s/${SRV}/exec` : (window.BAR_CONFIG || {}).API_URL;
 
+/** Вход с компьютера: ключ входа на этом компьютере {session, uid} — свой у каждого заведения. */
+const WEB_KEY = `bar:web:${SRV ? SRV.slice(-16) : "bus"}`;
+let WEBS = null;
+try { WEBS = WEB ? JSON.parse(localStorage.getItem(WEB_KEY)) : null; } catch (e) { WEBS = null; }
+
 async function api(action, params = {}) {
   const url = API_URL;
   if (!url) { const err = new Error("Приложение ещё не настроено: нет адреса скрипта в config.js"); err.status = 500; throw err; }
   let r;
   try {
     r = await fetch(url, { method: "POST", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action, initData: tg && tg.initData ? tg.initData : "", ...params }) });
+      body: JSON.stringify({ action, initData: tg && tg.initData ? tg.initData : "", ...(WEB && WEBS ? { session: WEBS.session } : {}), ...params }) });
   } catch (e) { throw new Error("Нет связи с сервером. Проверь интернет и попробуй ещё раз."); }
   let j = {};
   try { j = await r.json(); } catch (e) { throw new Error("Сервер ответил странно — попробуй ещё раз через минуту"); }
-  if (!j.ok) { const err = new Error(j.error || "Ошибка"); err.status = j.status || 500; throw err; }
+  if (!j.ok) {
+    const err = new Error(j.error || "Ошибка"); err.status = j.status || 500;
+    if (WEB && err.status === 401 && WEBS && !/^web_login/.test(action)) { webForget(); renderLogin(j.error); }  // вход закончился или закрыт
+    throw err;
+  }
   return j.data;
 }
-function fail(e) { view.innerHTML = empty("😕", h(e.message)); }
+function fail(e) { if (S.webOut) return; view.innerHTML = empty("😕", h(e.message)); }  // webOut: уже экран входа
 
 // Кэш на телефоне: экран сразу рисуется из прошлых данных, свежие подтягиваются в фоне.
-const UID = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || "x";
+const UID = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || (WEBS && WEBS.uid) || "x";
 // Bus и все заведения — на одном адресе (github.io), хранилище у телефона общее: у заведения свой ключ,
 // иначе при открытии на миг рисуется кэш Bus. У Bus ключ прежний — его кэш не теряется.
 const LS_PREFIX = SRV ? `bar:${SRV.slice(-16)}:${UID}:` : `bar:${UID}:`;
@@ -129,6 +143,8 @@ function push(fn) { S.stack.push(fn); backBtn(); window.scrollTo(0, 0); fn(); }
 function replaceTop(fn) { S.stack[S.stack.length - 1] = fn; fn(); }
 function back() { S.stack.pop(); backBtn(); const f = S.stack[S.stack.length - 1]; f ? f() : go(S.tab); }
 function backBtn() {
+  const wb = document.getElementById("webBack");
+  if (wb) wb.hidden = !S.stack.length;
   if (!tg) return;
   if (S.stack.length) tg.BackButton.show(); else tg.BackButton.hide();
 }
@@ -995,9 +1011,10 @@ function renderMore() {
     mod("checkin") && tile("bar", "🍻", h(cfg().checkin_title), "кто сейчас в баре"),
     mod("menu") && tile("allergens", "🥜", "Аллергены", "фильтр «без…»"),
     S.me.is_owner && tile("admin", "🔐", "Админ", "люди, зарплаты"),
+    tile("web", "💻", "Компьютер", WEB ? "вы вошли здесь · выйти" : "открыть в браузере"),
     devItems().length && tile("dev", "🚧", "В разработке", devItems().map(d => d.title).join(", "))]);
   html += `
-    <div class="card" style="margin-top:14px"><h2>Тема</h2><div class="seg theme">${[["auto", "Как в Telegram"], ["light", "Светлая"], ["dark", "Тёмная"]]
+    <div class="card" style="margin-top:14px"><h2>Тема</h2><div class="seg theme">${[["auto", WEB ? "Как в системе" : "Как в Telegram"], ["light", "Светлая"], ["dark", "Тёмная"]]
       .map(([k, t]) => `<button data-act="theme" data-t="${k}" class="${THEME === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
     <div class="muted small" style="text-align:center;margin-top:14px">Данные из Google Таблиц обновляются раз в 10 минут<br>версия ${APP_VER}</div>`;
   view.innerHTML = html;
@@ -1008,7 +1025,7 @@ ACT.theme = ds => {
   applyTheme(THEME, true);
   renderMore();
 };
-ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, dev: renderDev, schedfill: renderAdminSchedfill, admin: renderAdmin, profile: renderProfile }[ds.s]);
+ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, dev: renderDev, schedfill: renderAdminSchedfill, admin: renderAdmin, profile: renderProfile, web: renderWeb }[ds.s]);
 
 // ---------- в разработке: то, что пока пробует только владелец ----------
 const quizBeta = () => S.me.quiz_beta !== false;
@@ -2760,6 +2777,95 @@ function vnBarTimer() {
   V.timer = setInterval(() => { if (onVinyl() && V.sec === "bar" && !VB.manual && !document.hidden) vnBarDraw(); }, 60000);
 }
 
+// ---------- вход с компьютера (в браузере) ----------
+/**
+ * Без Telegram подписи нет — человек входит через бота: сайт берёт код входа (web_login_start), показывает число
+ * и ссылку на бота; в боте человек нажимает это же число; сайт опрашивает web_login_poll и получает ключ входа.
+ * Ключ лежит в этом браузере (WEB_KEY) 30 дней; выйти — «Ещё» → «Компьютер».
+ */
+function webForget() { WEBS = null; try { localStorage.removeItem(WEB_KEY); } catch (e) {} }
+function webDevice() {
+  const ua = navigator.userAgent;
+  const b = /YaBrowser/.test(ua) ? "Яндекс Браузер" : /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox"
+    : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "браузер";
+  const os = /Windows/.test(ua) ? "Windows" : /iPhone|iPad/.test(ua) ? "iPhone" : /Mac OS X/.test(ua) ? "macOS" : /Android/.test(ua) ? "Android" : /Linux/.test(ua) ? "Linux" : "";
+  return os ? `${b} · ${os}` : b;
+}
+function renderLogin(note) {
+  S.webOut = true;
+  clearInterval(S.webPoll);
+  $("#tabs").style.display = "none";
+  const name = cfg().bar_name;
+  setHead(name || "Бар", "приложение на компьютере");
+  document.title = name || "Бар";
+  view.innerHTML = `<div class="card weblogin">
+      <div class="wl-ic">💻</div><h3>Вход в приложение</h3>
+      ${note ? `<div class="muted small" style="margin-bottom:8px">${h(note)}</div>` : ""}
+      <p class="muted">Вход — через бота бара в Telegram: пароль не нужен. Права те же, что в Telegram.</p>
+      <button class="btn" data-act="webStart">Войти через Telegram</button></div>`;
+}
+ACT.webStart = async (ds, el) => {
+  el.disabled = true; el.textContent = "Готовлю вход…";
+  let st;
+  try { st = await api("web_login_start", { device: webDevice() }); }
+  catch (e) { el.disabled = false; el.textContent = "Войти через Telegram"; toast(e.message); return; }
+  if (!st.bot) { toast("Сервер не знает имя бота — попробуйте позже"); el.disabled = false; el.textContent = "Войти через Telegram"; return; }
+  const link = `https://t.me/${encodeURIComponent(st.bot)}?start=web_${st.code}`;
+  view.innerHTML = `<div class="card weblogin">
+      <div class="muted small">Число на экране</div><div class="wl-pin num">${h(st.pin)}</div>
+      <ol class="wl-steps">
+        <li><a class="btn" href="${h(link)}" target="_blank" rel="noopener">Открыть бота @${h(st.bot)}</a></li>
+        <li>В боте нажмите <b>Start</b> («Запустить»), затем число <b>${h(st.pin)}</b>.</li>
+        <li>Эта страница откроет приложение сама.</li>
+      </ol>
+      <div class="muted small" id="wlState">Жду подтверждения в боте…</div>
+      <div class="muted small" style="margin-top:10px">Нет Telegram на этом компьютере? Откройте ссылку на телефоне: <span class="wl-link">${h(link)}</span></div>
+      <button class="btn ghost" data-act="webCancel">Отмена</button></div>`;
+  const until = Date.now() + (st.ttl || 600) * 1000;
+  clearInterval(S.webPoll);
+  S.webPoll = setInterval(async () => {
+    if (Date.now() > until) { clearInterval(S.webPoll); renderLogin("Время на подтверждение вышло — начните заново."); return; }
+    let r;
+    try { r = await api("web_login_poll", { code: st.code }); } catch (e) { return; }  // нет связи — спросим ещё раз
+    if (r.status === "wait") return;
+    clearInterval(S.webPoll);
+    if (r.status === "ok") {
+      try { localStorage.setItem(WEB_KEY, JSON.stringify({ session: r.session, uid: r.uid })); } catch (e) {}
+      $("#wlState").textContent = "Вход подтверждён, открываю…";
+      location.reload();
+    } else renderLogin(r.status === "denied" ? "Вход отклонён в боте." : "Вход устарел — начните заново.");
+  }, 2500);
+};
+ACT.webCancel = () => renderLogin();
+
+/** «Ещё» → «Компьютер»: как открыть в браузере, где уже вошли, выйти. */
+async function renderWeb() {
+  setHead("Компьютер", "приложение в браузере");
+  const url = location.origin + location.pathname + (SRV ? `?s=${SRV}` : "");
+  view.innerHTML = `${WEB ? `<div class="card"><div class="t">✅ Вы вошли на этом компьютере</div>
+      <button class="btn ghost" data-act="webOut">Выйти на этом компьютере</button></div>` : ""}
+    <div class="card"><h2>Как открыть на компьютере</h2>
+      <div class="small">Откройте этот адрес в браузере и нажмите «Войти через Telegram» — подтвердите вход в боте. Ещё ссылку присылает команда <code>/web</code> в боте.</div>
+      <div class="row" style="margin-top:8px"><input class="f" readonly value="${h(url)}" id="webUrl"><button class="btn sm" data-act="webCopy">Копировать</button></div></div>
+    <div class="card"><h2>Где вы вошли</h2><div id="webList"><div class="loader"></div></div></div>`;
+  try {
+    const r = await api("web_sessions");
+    $("#webList").innerHTML = r.list.length ? `<div class="list">${r.list.map(x => `<div class="item"><div class="grow"><div class="t">💻 ${h(x.device)}</div><div class="s">с ${h(human(x.since))}</div></div></div>`).join("")}</div>
+      <button class="btn danger" data-act="webOutAll">Выйти на всех компьютерах</button>` : '<div class="muted small">Пока нигде.</div>';
+  } catch (e) { if ($("#webList")) $("#webList").innerHTML = `<div class="muted small">${h(e.message)}</div>`; }
+}
+ACT.webCopy = () => { const i = $("#webUrl"); i.select(); try { navigator.clipboard.writeText(i.value); } catch (e) { document.execCommand("copy"); } toast("Скопировано"); };
+ACT.webOut = async () => {
+  try { await api("web_logout"); } catch (e) {}
+  webForget(); location.reload();
+};
+ACT.webOutAll = async (ds, el) => {
+  if (!confirm("Выйти на всех компьютерах? Войти снова можно через бота.")) return;
+  el.disabled = true;
+  try { const r = await api("web_logout_all"); toast(`Закрыто входов: ${r.closed}`); } catch (e) { toast(e.message); el.disabled = false; return; }
+  if (WEB) { webForget(); location.reload(); } else renderWeb();
+};
+
 // ---------- старт ----------
 const TABS = {
   home: ["🏠", "Главная"], schedule: ["📅", "График"], menu: ["🍽", "Меню"], vinyl: ["🎵", "Винил"], more: ["☰", "Ещё"], bar: ["🍻", "Грязнульки"],
@@ -2818,6 +2924,12 @@ function prefetch() {
 }
 
 (async function init() {
+  if (WEB) {  // в браузере: кнопка «Назад» своя, без входа — экран входа
+    $("#top").insertAdjacentHTML("afterbegin", '<button id="webBack" class="webback" hidden aria-label="Назад">‹ Назад</button>');
+    $("#webBack").addEventListener("click", back);
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && S.stack.length && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) back(); });
+    if (!WEBS) { renderLogin(); return; }
+  }
   const cachedMe = LS.get("me");
   if (cachedMe) { S.me = cachedMe; S.booting = true; startUI(); }
   let boot;
@@ -2830,11 +2942,12 @@ function prefetch() {
     }
   } catch (e) {
     S.booting = false;
+    if (S.webOut) return;  // в браузере вход закончился — уже экран входа
     if (cachedMe && e.status !== 403 && e.status !== 401) { toast("Не обновилось: " + e.message); if (S.tab === "home" && !S.stack.length) renderHome(); return; }
     $("#tabs").style.display = "none";
     setHead("Бар");
     view.innerHTML = e.status === 403 ? empty("🔒", h(e.message) + (/одобрен/.test(e.message) ? "<br>Напиши боту /start — владелец получит заявку." : ""))
-      : empty("📱", h(e.message) + (tg && tg.initData ? "" : "<br><br>Открой приложение кнопкой в боте."));
+      : empty("📱", h(e.message) + (tg && tg.initData ? "" : WEB ? "" : "<br><br>Открой приложение кнопкой в боте."));
     return;
   }
   S.booting = false;
