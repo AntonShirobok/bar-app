@@ -2191,7 +2191,7 @@ const VN_SHELF_COLORS = ["#e8a24a", "#e0664f", "#b48ce0", "#4fc1c9", "#ef7fa8", 
 const VN_NAMED_COLORS = [[/красн/i, "#e0574a"], [/оранж/i, "#ee8a3c"], [/ж[её]лт/i, "#e3c043"], [/зел[её]н/i, "#62b86a"], [/син|голуб/i, "#5b8de0"], [/фиолет/i, "#a070dc"]];
 const V = { records: [], raw: [], hidden: [], byKey: new Map(), covers: null, pre: null, shelves: [], shelfColor: {}, shelfShort: {}, sig: "",
             shelf: 0, q: "", decade: "", tempo: "", sort: "shelf", sec: "cat", mood: null,
-            favs: [], staff: false, admin: false, tok: 0, timer: null };
+            favs: [], staff: false, admin: false, owner: false, lost: [], lostRaw: [], tok: 0, timer: null };
 const vnKey = r => `${r.artist}|${r.album}`;
 const vnCol = no => V.shelfColor[no] || (no > 0 ? VN_SHELF_COLORS[(no - 1) % VN_SHELF_COLORS.length] : "#6b5f55");
 const vnShort = r => V.shelfShort[r.shelfNo] || `Полка ${r.shelfNo}`;
@@ -2229,22 +2229,24 @@ function vnPrep(list) {
 /** Принять данные каталога (с сервера или из кэша телефона). */
 function vnSet(d) {
   V.raw = d.records || []; V.hidden = (d.hidden || []).map(r => ({ ...r, hidden: true }));
-  V.staff = !!d.staff; V.admin = !!d.admin;
-  V.records = vnPrep(V.raw.concat(V.hidden));
-  V.byKey = new Map(V.records.map(r => [vnKey(r), r]));
+  V.staff = !!d.staff; V.admin = !!d.admin; V.owner = !!d.owner;
+  V.lostRaw = (d.lost || []).map(r => ({ ...r, lost: true }));  // «Нужно найти» — сервер отдаёт только владельцу
+  const all = vnPrep(V.raw.concat(V.hidden, V.lostRaw));
+  V.records = all.filter(r => !r.lost); V.lost = all.filter(r => r.lost);
+  V.byKey = new Map(all.map(r => [vnKey(r), r]));
   const map = new Map();
   V.records.forEach(r => { if (!map.has(r.shelfNo)) map.set(r.shelfNo, { no: r.shelfNo, name: r.shelf, count: 0 }); map.get(r.shelfNo).count++; });
   V.shelves = [...map.values()].sort((a, b) => a.no - b.no);
   if (V.shelf && !map.has(V.shelf)) V.shelf = 0;
-  V.sig = JSON.stringify([V.raw, V.hidden, V.staff, V.admin]);
+  V.sig = JSON.stringify([V.raw, V.hidden, V.lostRaw, V.staff, V.admin, V.owner]);
 }
 // весь каталог (и скрытая полка — её сервер отдаёт только тем, кого пустил владелец) — в кэш телефона: вкладка открывается сразу целиком
-const vnStore = d => LS.set("vinyl", { records: d.records, hidden: d.hidden || [], staff: d.staff, admin: d.admin });
+const vnStore = d => LS.set("vinyl", { records: d.records, hidden: d.hidden || [], lost: d.lost || [], staff: d.staff, admin: d.admin, owner: d.owner });
 /** Заранее подгрузить каталог в кэш телефона — вкладка откроется сразу. */
 async function vnPrefetch() { try { vnStore(await api("vinyl")); } catch (e) {} }
 async function vnFallback() {
   const r = await fetch("vinyl/vinyl.json");
-  return { records: await r.json(), hidden: [], staff: false, admin: false };
+  return { records: await r.json(), hidden: [], lost: [], staff: false, admin: false, owner: false };
 }
 /** Обложки и избранное — один раз за запуск. */
 function vnPreload() {
@@ -2413,7 +2415,7 @@ function vnCatalog(box) {
       <select class="f" id="vnDecade" aria-label="Десятилетие">${opt("", "Все годы", V.decade)}${decades.map(d => opt(d, d + "-е", V.decade)).join("")}</select>
       <select class="f" id="vnTempo" aria-label="Темп">${opt("", "Любой темп", V.tempo)}${opt("slow", "Медленно · до 95", V.tempo)}${opt("mid", "Средне · 95–120", V.tempo)}${opt("fast", "Быстро · 120+", V.tempo)}</select>
       <select class="f" id="vnSort" aria-label="Сортировка">${opt("shelf", "По полкам", V.sort)}${opt("year", "По году", V.sort)}${opt("artist", "А–Я", V.sort)}</select></div>
-    <div id="vnGrid"></div>`;
+    ${V.owner ? vnLostBar() : ""}<div id="vnGrid"></div>`;
   let t;
   $("#vnq").addEventListener("input", e => { clearTimeout(t); t = setTimeout(() => { V.q = e.target.value; vnGrid(); }, 120); });
   $("#vnq").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
@@ -2467,7 +2469,7 @@ function vnGrid() {
 }
 
 // ---------- карточка пластинки ----------
-ACT.vnOpen = ds => { const r = V.records.find(x => x.id === Number(ds.id)); if (r) push(() => vnDetail(r)); };
+ACT.vnOpen = ds => { const r = V.records.concat(V.lost).find(x => x.id === Number(ds.id)); if (r) push(() => vnDetail(r)); };
 function vnSimilar(r) {
   const mine = new Set(r.tags.map(t => t.toLowerCase()));
   return V.records.filter(x => x.id !== r.id).map(x => {
@@ -2490,12 +2492,46 @@ function vnDetail(r) {
       <div><small>Полка</small><b>${r.shelfNo ? h(vnShort(r)) : "—"}</b></div></div>
     <div class="vn-tags"><span class="tag vn-shelftag"><i class="vn-dot" style="background:${vnCol(r.shelfNo)}"></i>${h(r.shelf)}</span>
       ${r.tags.map(t => `<button class="chip" data-act="vnTag" data-t="${h(t)}">${h(t)}</button>`).join("")}</div>
-    <div id="vnFavBox">${vnFavBtn(r)}</div></div>
+    <div id="vnFavBox">${vnFavBtn(r)}</div>${V.owner ? vnLostBtn(r) : ""}</div>
     <div id="vnTracks"></div>
     ${sim.length ? `<div class="card"><h2>Похожее на полках</h2><div class="vn-row">${sim.map(x => vnRec(x, false)).join("")}</div></div>` : ""}`;
   vnWire(view);
   vnTracksDraw(r);
 }
+// ---------- «Нужно найти» (только владелец) ----------
+// Пластинки, которых нет на полке после ревизии. У остальных их нет в каталоге; статус — колонка «Статус» в таблице винила.
+function vnLostBar() {
+  const n = V.lost.length;
+  return `<button class="card vn-lostbar tapcard" data-act="vnLost"><span><b>Нужно найти</b><small>${n ? `${n} ${vnPlural(n, "пластинка", "пластинки", "пластинок")} не на месте · видишь только ты` : "Всё на месте · видишь только ты"}</small></span><span class="vn-lostn${n ? " on" : ""}">${n}</span></button>`;
+}
+function vnLostBtn(r) {
+  return r.lost
+    ? `<button class="btn vn-lostset" data-act="vnLostSet" data-id="${r.id}" data-v="0">Нашлась — вернуть в каталог</button>`
+    : `<button class="btn ghost vn-lostset" data-act="vnLostSet" data-id="${r.id}" data-v="1">Нет на полке — в «Нужно найти»</button>`;
+}
+ACT.vnLost = () => push(vnLostScreen);
+function vnLostScreen() {
+  const n = V.lost.length;
+  setHead("Нужно найти", n ? `${n} ${vnPlural(n, "пластинка", "пластинки", "пластинок")} · видишь только ты` : "Видишь только ты");
+  if (!n) { view.innerHTML = empty("✓", "Все пластинки на месте. Пропавшую можно отметить в её карточке."); return; }
+  view.innerHTML = `<div class="muted small" style="margin:0 4px 10px">Этих пластинок нет в каталоге у гостей и сотрудников. Нашлась — нажми «Нашлась», и она вернётся на полку.</div>
+    <div class="vn-lostlist">${V.lost.map(r => `<div class="card vn-lostrow" style="--c:${vnCol(r.shelfNo)}">
+      <button class="vn-lostopen" data-act="vnOpen" data-id="${r.id}">${vnCover(r, false)}<span class="tx"><b>${h(r.album)}</b><span>${h(r.artist)}</span><small><i class="vn-dot" style="background:${vnCol(r.shelfNo)}"></i>${h(r.shelf)}${r.n ? " · №" + h(r.n) : ""}</small></span></button>
+      <button class="btn sm" data-act="vnLostSet" data-id="${r.id}" data-v="0">Нашлась</button></div>`).join("")}</div>`;
+  vnWire(view);
+}
+ACT.vnLostSet = async (ds, el) => {
+  const r = V.records.concat(V.lost).find(x => x.id === Number(ds.id));
+  if (!r || el.disabled) return;
+  const lost = ds.v === "1", inDetail = !el.closest(".vn-lostrow");
+  el.disabled = true;
+  try {
+    const d = await api("admin_vinyl_lost", { artist: r.artist, album: r.album, lost });
+    vnStore(d); vnSet(d);
+    toast(lost ? "Убрал в «Нужно найти»" : "Вернул в каталог");
+    if (inDetail) back(); else { const f = S.stack[S.stack.length - 1]; f ? f() : go(S.tab); }
+  } catch (e) { el.disabled = false; toast("Не получилось: " + e.message); }
+};
 /** Треклисты из iTunes (tools/vinyl_tracks.py → vinyl/tracks.json). Издание может отличаться от нашей пластинки. */
 let vnTracksP = null;
 function vnTracksLoad() {

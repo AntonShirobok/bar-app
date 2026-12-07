@@ -382,3 +382,18 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
   border-top: 1px solid var(--line); transform: translateY(110%); transition: transform .2s; z-index: 20; }
 .savebar.on { transform: none; }
 .savebar .btn { margin: 0; }
+
+/* «Нужно найти» — только владелец */
+.vn-lostbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; margin: 0 0 12px; border: 1px dashed var(--line, rgba(127,127,127,.35)); background: transparent; color: inherit; font: inherit; }
+.vn-lostbar small { display: block; opacity: .7; font-size: 13px; margin-top: 2px; }
+.vn-lostn { min-width: 32px; height: 32px; border-radius: 16px; display: grid; place-items: center; font-weight: 700; background: rgba(127,127,127,.18); flex: none; padding: 0 8px; }
+.vn-lostn.on { background: #e0574a; color: #fff; }
+.vn-lostset { width: 100%; margin-top: 8px; }
+.vn-lostlist { display: grid; gap: 8px; }
+.vn-lostrow { display: flex; align-items: center; gap: 10px; padding: 8px; margin: 0; border-left: 4px solid var(--c); }
+.vn-lostopen { all: unset; flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.vn-lostopen .vn-cover { width: 56px; flex: none; }
+.vn-lostopen .tx { min-width: 0; display: grid; gap: 1px; }
+.vn-lostopen .tx b, .vn-lostopen .tx span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vn-lostopen .tx span, .vn-lostopen .tx small { opacity: .7; font-size: 13px; }
+.vn-lostrow .btn { flex: none; }
