@@ -2815,11 +2815,11 @@ ACT.webStart = async (ds, el) => {
       <div class="muted small">Число на экране</div><div class="wl-pin num">${h(st.pin)}</div>
       <ol class="wl-steps">
         <li><a class="btn" href="${h(link)}" target="_blank" rel="noopener">Открыть бота @${h(st.bot)}</a></li>
-        <li>В боте нажмите <b>Start</b> («Запустить»), затем число <b>${h(st.pin)}</b>.</li>
+        <li>В боте нажмите число <b>${h(st.pin)}</b>. Или просто отправьте боту <b>${h(st.pin)}</b> сообщением — так можно и с телефона.</li>
         <li>Эта страница откроет приложение сама.</li>
       </ol>
       <div class="muted small" id="wlState">Жду подтверждения в боте…</div>
-      <div class="muted small" style="margin-top:10px">Нет Telegram на этом компьютере? Откройте ссылку на телефоне: <span class="wl-link">${h(link)}</span></div>
+      <div class="muted small" style="margin-top:10px">Число действует 10 минут.</div>
       <button class="btn ghost" data-act="webCancel">Отмена</button></div>`;
   const until = Date.now() + (st.ttl || 600) * 1000;
   clearInterval(S.webPoll);
