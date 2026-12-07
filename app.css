@@ -408,3 +408,89 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
 .wl-steps .btn { text-decoration: none; text-align: center; }
 .wl-link { word-break: break-all; user-select: all; }
 .webback[hidden] { display: none; }
+
+/* ================= компьютер: браузер, широкое окно (в Telegram на телефоне не действует) ================= */
+.brand { display: none; }
+@media (min-width: 900px) {
+  :root[data-web] { --side: 236px; }
+  :root[data-web] body { padding: 0 0 0 var(--side); font-size: 15px; }
+  :root[data-web] #top, :root[data-web] #view { max-width: 1160px; margin: 0 auto; }
+  :root[data-web] #top { padding: 30px 36px 10px; }
+  :root[data-web] #top h1 { font-size: 30px; }
+  :root[data-web] #sub { font-size: 14px; }
+  :root[data-web] #headAct { right: 36px; top: 32px; }
+  :root[data-web] #view { padding: 8px 36px 48px; }
+
+  /* меню слева */
+  :root[data-web] #tabs { top: 0; bottom: 0; right: auto; width: var(--side); flex-direction: column; gap: 2px;
+    border-top: 0; border-right: 1px solid var(--line); padding: 22px 14px; }
+  :root[data-web] .brand { display: block; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; padding: 4px 12px 18px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root[data-web] #tabs button { flex: none; flex-direction: row; gap: 12px; padding: 10px 12px; font-size: 15px; color: var(--text);
+    justify-content: flex-start; cursor: pointer; border-radius: 10px; }
+  :root[data-web] #tabs button .ic { font-size: 18px; filter: none; opacity: .85; width: 22px; text-align: center; }
+  :root[data-web] #tabs button:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+  :root[data-web] #tabs button.on { background: var(--soft); color: var(--accent); font-weight: 600; }
+  :root[data-web] .webback { font-size: 15px; padding-bottom: 8px; }
+  :root[data-web] .seg { max-width: 520px; }
+
+  /* карточки и плитки просторнее, с наведением */
+  :root[data-web] .card { padding: 16px 20px; margin-bottom: 14px; border-radius: 16px; }
+  :root[data-web] .list { margin: 0 -20px; }
+  :root[data-web] .item { padding: 11px 20px; }
+  :root[data-web] .acc-h { padding: 16px 20px; }
+  :root[data-web] .acc-b { padding: 0 20px 8px; }
+  :root[data-web] .item.tap:hover, :root[data-web] .tapcard:hover, :root[data-web] .tile:hover, :root[data-web] .mtile:hover,
+  :root[data-web] .acc-h:hover, :root[data-web] .dish.tap:hover { background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+  :root[data-web] .btn:hover:not(:disabled) { filter: brightness(1.06); }
+  :root[data-web] .btn { width: auto; min-width: 200px; display: inline-block; padding: 11px 22px; }
+  :root[data-web] .btns .btn, :root[data-web] .savebar .btn, :root[data-web] .weblogin .btn { width: 100%; }
+  :root[data-web] .tiles { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  :root[data-web] .tile { padding: 16px; }
+  :root[data-web] .mtiles { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+  :root[data-web] .mgroup { margin: 22px 4px 10px; font-size: 14px; }
+  :root[data-web] .qa-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  :root[data-web] .counters { grid-template-columns: repeat(4, 1fr); }
+  :root[data-web] .search { max-width: 520px; }
+  :root[data-web] input.f, :root[data-web] select.f, :root[data-web] textarea.f { max-width: 560px; }
+  :root[data-web] .chips { flex-wrap: wrap; overflow: visible; }
+
+  /* главная — две колонки, верхняя карточка и быстрые действия — во всю ширину */
+  :root[data-web] #view[data-s="renderHome"] { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  :root[data-web] #view[data-s="renderHome"] > * { margin: 0; min-width: 0; }
+  :root[data-web] #view[data-s="renderHome"] > .hero2, :root[data-web] #view[data-s="renderHome"] > .qa-grid,
+  :root[data-web] #view[data-s="renderHome"] > .muted { grid-column: 1 / -1; }
+  :root[data-web] .wslide { flex: 0 0 calc(50% - 6px); }
+  :root[data-web] .wcar { margin: 0; padding: 0; }
+
+  /* настройки, карточка человека, профиль — две колонки карточек */
+  :root[data-web] #view[data-s="renderAdminSettings"], :root[data-web] #view[data-s="renderProfile"] { columns: 2 440px; column-gap: 16px; }
+  :root[data-web] #view[data-s="renderAdminSettings"] > .card, :root[data-web] #view[data-s="renderProfile"] > .card { break-inside: avoid; }
+  :root[data-web] .savebar { left: var(--side); }
+  :root[data-web] .savebar .btn { max-width: 420px; margin: 0 auto; display: block; }
+
+  /* график — крупный календарь */
+  :root[data-web] .cal { gap: 6px; padding: 12px; }
+  :root[data-web] .cd { min-height: 76px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); }
+  :root[data-web] .cd b { font-size: 16px; }
+  :root[data-web] .cd small { font-size: 12px; }
+  :root[data-web] .cd:hover:not(.sel) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  :root[data-web] .cal .wd { font-size: 12px; text-transform: uppercase; }
+
+  /* меню — блюда сеткой */
+  :root[data-web] .card:has(> .dish), :root[data-web] .acc-b:has(> .dish) { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); column-gap: 28px; }
+  :root[data-web] .card:has(> .dish) > :not(.dish), :root[data-web] .acc-b:has(> .dish) > :not(.dish) { grid-column: 1 / -1; }
+  :root[data-web] .dish { border-top: 0; border-bottom: 1px solid var(--line); padding: 12px 6px; border-radius: 8px; }
+  :root[data-web] .dish img, :root[data-web] .nophoto { width: 92px; height: 92px; }
+  :root[data-web] .hero-photo { max-width: 560px; }
+
+  /* таблицы и окна */
+  :root[data-web] table.t td, :root[data-web] table.t th { padding: 8px 10px; }
+  :root[data-web] table.t tbody tr:hover td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+  :root[data-web] .sheet-card { left: 50%; right: auto; bottom: auto; top: 50%; width: min(620px, 90vw); max-height: 80vh; border-radius: 18px;
+    padding: 20px 22px; transform: translate(-50%, -46%); opacity: 0; transition: transform .18s ease-out, opacity .18s; }
+  :root[data-web] #sheet.on .sheet-card { transform: translate(-50%, -50%); opacity: 1; }
+  :root[data-web] #toast { left: auto; right: 32px; bottom: 32px; width: 380px; }
+  :root[data-web] .weblogin { margin-top: 8vh; }
+  :root[data-web] body:has(#tabs[style*="none"]) { padding-left: 0; }  /* экран входа — без меню слева */
+}

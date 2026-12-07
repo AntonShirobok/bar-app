@@ -137,11 +137,13 @@ function go(tab) {
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   backBtn();
   window.scrollTo(0, 0);
-  ({ home: renderHome, schedule: renderSchedule, menu: renderMenu, more: renderMore, bar: renderBar, vinyl: renderVinyl })[tab]();
+  const fn = ({ home: renderHome, schedule: renderSchedule, menu: renderMenu, more: renderMore, bar: renderBar, vinyl: renderVinyl, admin: renderAdmin })[tab];
+  view.dataset.s = fn.name;  // экран — для раскладки на компьютере (app.css, «компьютер»)
+  fn();
 }
-function push(fn) { S.stack.push(fn); backBtn(); window.scrollTo(0, 0); fn(); }
-function replaceTop(fn) { S.stack[S.stack.length - 1] = fn; fn(); }
-function back() { S.stack.pop(); backBtn(); const f = S.stack[S.stack.length - 1]; f ? f() : go(S.tab); }
+function push(fn) { S.stack.push(fn); backBtn(); window.scrollTo(0, 0); view.dataset.s = fn.name; fn(); }
+function replaceTop(fn) { S.stack[S.stack.length - 1] = fn; view.dataset.s = fn.name; fn(); }
+function back() { S.stack.pop(); backBtn(); const f = S.stack[S.stack.length - 1]; if (f) { view.dataset.s = f.name; f(); } else go(S.tab); }
 function backBtn() {
   const wb = document.getElementById("webBack");
   if (wb) wb.hidden = !S.stack.length;
@@ -2879,7 +2881,7 @@ ACT.webOutAll = async (ds, el) => {
 
 // ---------- старт ----------
 const TABS = {
-  home: ["🏠", "Главная"], schedule: ["📅", "График"], menu: ["🍽", "Меню"], vinyl: ["🎵", "Винил"], more: ["☰", "Ещё"], bar: ["🍻", "Грязнульки"],
+  home: ["🏠", "Главная"], schedule: ["📅", "График"], menu: ["🍽", "Меню"], vinyl: ["🎵", "Винил"], more: ["☰", "Ещё"], admin: ["🔐", "Админ"], bar: ["🍻", "Грязнульки"],
 };
 /** Посетитель — гостевой вход без одобрения владельца (только меню и винил); ВИП-гость — одобренный гость. */
 const isVisitor = () => !!(S.me && S.me.is_visitor);
@@ -2887,7 +2889,7 @@ const isVip = () => !!(S.me && S.me.is_guest && !S.me.is_visitor);  // is_guest 
 const TAB_MOD = { schedule: "schedule", menu: "menu", vinyl: "vinyl", bar: "checkin" };
 const tabsOn = list => list.filter(t => !TAB_MOD[t] || mod(TAB_MOD[t]));
 function setTabs(list) {
-  $("#tabs").innerHTML = list.map(t => `<button data-tab="${t}"><span class="ic">${TABS[t][0]}</span><span>${h(t === "bar" ? cfg().checkin_title : TABS[t][1])}</span></button>`).join("");
+  $("#tabs").innerHTML = (WEB ? `<div class="brand">${h(cfg().bar_name || "Бар")}</div>` : "") + list.map(t => `<button data-tab="${t}"><span class="ic">${TABS[t][0]}</span><span>${h(t === "bar" ? cfg().checkin_title : TABS[t][1])}</span></button>`).join("");
   $("#tabs").style.display = "";
 }
 function startUI() {
@@ -2914,6 +2916,7 @@ function startUI() {
     return;
   }
   const list = tabsOn(["home", "schedule", "menu", "vinyl", "more"]);
+  if (WEB && S.me.is_owner) list.push("admin");  // на компьютере админка — отдельным пунктом слева
   setTabs(list);
   if (start === "bar" && mod("checkin")) { go("home"); push(renderBar); return; }
   go(list.includes(start) ? start : "home");
