@@ -253,6 +253,11 @@ function drawHome(d) {
     html += `<div class="card">${empty("🙈", "Владелец ещё не связал тебя с графиком")}</div>`;
   }
 
+  // на компьютере — две колонки: слева деньги, дела и бар; справа неделя и кто на смене (без пустот между рядами)
+  const top = html, parts = [];
+  html = "";
+  const toL = () => { if (html) parts.push(["L", html]); html = ""; }, toR = () => { if (html) parts.push(["R", html]); html = ""; };
+
   // 2. деньги за месяц: сумма, полоса «ставка / процент», плитки
   if (d.month) {
     const m = d.month, x = m.row;
@@ -278,6 +283,7 @@ function drawHome(d) {
   // 2б. официант: свой месяц — ставка × часы и свои чаевые
   if (d.waiter) html += waiterCard(d.waiter);
   if (d.waiter_weeks && d.waiter_weeks.length) html += waiterWeeksHtml(d.waiter_weeks);
+  toL();
 
   // 3. неделя: к выдаче и столбики по дням
   if (d.week && d.week.me && S.me.can_hours) {
@@ -285,6 +291,7 @@ function drawHome(d) {
   } else if (!S.me.tips_name && S.me.can_hours) {
     html += `<div class="card muted small">Деньги появятся, когда владелец свяжет тебя с таблицей чаевых.</div>`;
   }
+  toR();
 
   // 4. быстрые действия
   const qa = [];
@@ -293,6 +300,7 @@ function drawHome(d) {
   if (d.stock_to_make !== undefined && mod("stock") && S.me.role === "бармен") qa.push(`<div class="card tapcard qa" data-act="openStock"><span class="qa-ic">🧪</span><b>Заготовки</b>
     <small style="color:${d.stock_to_make ? "var(--warn)" : "var(--ok)"}">${d.stock_to_make ? `нужно ${d.stock_to_make} поз.` : "всё есть"}</small></div>`);
   if (qa.length) html += `<div class="qa-grid ${qa.length === 1 ? "one" : ""}">${qa.join("")}</div>`;
+  toL();
 
   // 5. бар сейчас — одной строкой
   if (d.bar && mod("checkin")) {
@@ -300,6 +308,7 @@ function drawHome(d) {
     html += `<div class="card tapcard row between" data-act="openBar"><div><div class="small muted">${h(cfg().checkin_title)} · отметились ${d.bar.total}</div>
       ${titles.length ? `<div style="font-weight:600">${titles.map(t => `${t.icon} ${(cn[t.key] || 0).toLocaleString("ru-RU")}`).join(" · ")}</div>` : ""}</div><span class="chev"></span></div>`;
   }
+  toL();
 
   // 6. кто сегодня
   if (d.today_team && d.today_team.length) {
@@ -308,6 +317,9 @@ function drawHome(d) {
     html += `<div class="card"><h2>Сегодня на смене</h2>${Object.entries(groups).map(([sec, ps]) => `<div class="muted small" style="margin-top:6px">${h(sec)}</div>
       <div class="chips wrap">${ps.map(p => `<span class="chip ${p.me ? "on" : ""}">${h(p.name)} <span class="num">${p.start}</span></span>`).join("")}</div>`).join("")}</div>`;
   }
+  toR();
+  const side = x => parts.filter(p => p[0] === x).map(p => p[1]).join("");
+  html = top + (WEB && parts.length ? `<div class="hcol">${side("L")}</div><div class="hcol">${side("R")}</div>` : parts.map(p => p[1]).join(""));
   if (d.errors && d.errors.length) html += `<div class="muted small" style="text-align:center">Не всё загрузилось: ${h(d.errors.join("; "))}</div>`;
   view.innerHTML = html;
   initWeekCarousel();

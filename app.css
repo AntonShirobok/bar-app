@@ -458,8 +458,10 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
   /* главная — две колонки, верхняя карточка и быстрые действия — во всю ширину */
   :root[data-web] #view[data-s="renderHome"] { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
   :root[data-web] #view[data-s="renderHome"] > * { margin: 0; min-width: 0; }
-  :root[data-web] #view[data-s="renderHome"] > .hero2, :root[data-web] #view[data-s="renderHome"] > .qa-grid,
+  :root[data-web] #view[data-s="renderHome"] > :first-child, :root[data-web] #view[data-s="renderHome"] > .qa-grid,
   :root[data-web] #view[data-s="renderHome"] > .muted { grid-column: 1 / -1; }
+  :root[data-web] #view[data-s="renderHome"] .hcol { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  :root[data-web] #view[data-s="renderHome"] .hcol > * { margin: 0; }
   :root[data-web] .wslide { flex: 0 0 calc(50% - 6px); }
   :root[data-web] .wcar { margin: 0; padding: 0; }
 
