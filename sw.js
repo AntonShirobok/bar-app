@@ -25,7 +25,9 @@ self.addEventListener("fetch", e => {
   const path = u.pathname.slice(base.length);
   const shell = path === "" || /^(index\.html|app\.js|app\.css|config\.js|manifest\.webmanifest|icons\/[^/]+)$/.test(path);
   if (!shell) return;  // calendar.html, vinyl/ и прочее — как раньше
-  e.respondWith(fetch(r).then(res => {
+  // no-cache: сверяемся с сервером (304 — дёшево), иначе браузер до 10 минут отдаёт старую страницу из своего кеша GitHub Pages
+  const net = r.mode === "navigate" ? fetch(r.url, { cache: "no-cache", credentials: "same-origin" }) : fetch(r, { cache: "no-cache" });
+  e.respondWith(net.then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(r, copy)); }
     return res;
   }).catch(() => caches.match(r, { ignoreSearch: path !== "app.js" && path !== "app.css" && path !== "config.js" })
