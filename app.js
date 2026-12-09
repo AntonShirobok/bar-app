@@ -7,7 +7,17 @@ const APP_VER = (document.currentScript && (document.currentScript.src.split("v=
 const TGW = window.Telegram ? window.Telegram.WebApp : null;
 const WEB = !(TGW && TGW.initData);
 const tg = WEB ? null : TGW;
-if (WEB) document.documentElement.dataset.web = "1";
+// Компьютерная раскладка (data-web) — в браузере и только на широком экране (от 760px); на узком — обычная мобильная, как в Telegram.
+const WIDE_MQ = WEB ? window.matchMedia("(min-width: 760px)") : null;
+const wide = () => !!(WIDE_MQ && WIDE_MQ.matches);
+if (WEB) {
+  document.documentElement.toggleAttribute("data-web", wide());
+  const onWide = () => {
+    document.documentElement.toggleAttribute("data-web", wide());
+    if (typeof S !== "undefined" && S.me && !S.stack.length && view.dataset.s === "renderHome") go(S.tab);  // главная собирается по-разному
+  };
+  if (WIDE_MQ.addEventListener) WIDE_MQ.addEventListener("change", onWide); else WIDE_MQ.addListener(onWide);
+}
 if (tg) { tg.ready(); tg.expand(); document.documentElement.dataset.tg = "1"; }
 
 /** Тема: auto — как в Telegram, light / dark — своя, сильнее телеграмной. Хранится на этом телефоне. */
@@ -319,7 +329,7 @@ function drawHome(d) {
   }
   toR();
   const side = x => parts.filter(p => p[0] === x).map(p => p[1]).join("");
-  html = top + (WEB && parts.length ? `<div class="hcol">${side("L")}</div><div class="hcol">${side("R")}</div>` : parts.map(p => p[1]).join(""));
+  html = top + (wide() && parts.length ? `<div class="hcol">${side("L")}</div><div class="hcol">${side("R")}</div>` : parts.map(p => p[1]).join(""));
   if (d.errors && d.errors.length) html += `<div class="muted small" style="text-align:center">Не всё загрузилось: ${h(d.errors.join("; "))}</div>`;
   view.innerHTML = html;
   initWeekCarousel();
@@ -2928,7 +2938,7 @@ function startUI() {
     return;
   }
   const list = tabsOn(["home", "schedule", "menu", "vinyl", "more"]);
-  if (WEB && S.me.is_owner) list.push("admin");  // на компьютере админка — отдельным пунктом слева
+  if (wide() && S.me.is_owner) list.push("admin");  // на компьютере админка — отдельным пунктом слева
   setTabs(list);
   if (start === "bar" && mod("checkin")) { go("home"); push(renderBar); return; }
   go(list.includes(start) ? start : "home");
