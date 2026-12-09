@@ -1376,10 +1376,12 @@ async function renderAdminMenu() {
   S.am = S.am || { mode: "bar", open: new Set() };
   if (!S.amData) loading();
   try { S.amData = await api("admin_menu"); } catch (e) { return fail(e); }
+  // правка меню бара — только у заведений с шаблонной таблицей; ответ-ошибка («правится в таблице») — остаётся одно скрытие
+  try { S.amEdit = await api("admin_barmenu"); } catch (e) { S.amEdit = null; }
   drawAdminMenu();
 }
 function drawAdminMenu() {
-  const d = S.amData, mode = S.am.mode, hid = d.hidden, list = d[mode];
+  const d = S.amData, mode = S.am.mode, hid = d.hidden, list = d[mode], edit = mode === "bar" && !!S.amEdit;
   const groups = {};
   list.forEach(i => (groups[i.section] = groups[i.section] || []).push(i));
   let order = Object.keys(groups);
@@ -1389,7 +1391,8 @@ function drawAdminMenu() {
   view.innerHTML = `<div class="seg"><button data-act="amMode" data-m="bar" class="${mode === "bar" ? "on" : ""}">Бар</button>
       <button data-act="amMode" data-m="kitchen" class="${mode === "kitchen" ? "on" : ""}">Кухня</button></div>
     <div class="muted small" style="margin:0 4px 8px">Выключил — у всех пропадает из меню. В таблицах ничего не меняется, включить обратно можно здесь же.${hiddenCount ? ` Сейчас скрыто: <b>${hiddenCount}</b>.` : ""}</div>
-    ${order.map(g => {
+    ${edit ? barEditBlocks(d, hid, sw) : ""}
+    ${edit ? "" : order.map(g => {
       const sk = mode + "|" + g, secOn = !hid.s[sk], open = S.am.open.has(sk), items = groups[g];
       const off = items.filter(i => hid.i[sk + "|" + i.name]).length;
       return `<div class="card acc ${open ? "open" : ""}"><div class="acc-h" style="cursor:default">
@@ -1410,6 +1413,95 @@ function drawAdminMenu() {
     } catch (e) { toast(e.message); if (hide) delete H()[kind][key]; else H()[kind][key] = 1; drawAdminMenu(); }
   }));
 }
+/** Меню бара с правкой: разделы и позиции из таблицы (в т. ч. пустые разделы), нажатие на позицию — форма. */
+function barEditBlocks(d, hid, sw) {
+  const secOf = {};  // строка таблицы → название раздела для ключей скрытия («Пиво · Разливное»)
+  d.bar.forEach(i => { if (i.row) secOf[i.row] = i.section; });
+  const priceTxt = p => typeof p === "number" ? money(p) : String(p || "");
+  const blocks = S.amEdit.sections.map(sc => {
+    const name = (sc.items[0] && secOf[sc.items[0].row]) || sc.name, sk = "bar|" + name, secOn = !hid.s[sk], open = S.am.open.has(sk);
+    const off = sc.items.filter(i => hid.i[sk + "|" + i.name]).length;
+    return `<div class="card acc ${open ? "open" : ""}"><div class="acc-h" style="cursor:default">
+        <button class="grow acc-t" data-act="amSec" data-k="${h(sk)}"><b style="${secOn ? "" : "opacity:.45"}">${h(sc.name)}</b>
+          <span class="muted small"> · ${sc.items.length - off}/${sc.items.length}</span><span class="acc-c"></span></button>
+        ${sc.items.length ? sw("s", sk, secOn, "Показывать раздел") : ""}</div>
+      ${open ? `<div class="acc-b">${sc.items.map(i => { const ik = sk + "|" + i.name, on = !hid.i[ik];
+        return `<div class="item" style="${secOn ? "" : "opacity:.45"}"><div class="grow" role="button" tabindex="0" style="cursor:pointer" data-act="bmItem" data-row="${i.row}" data-sec="${sc.row}" data-sk="${h(sk)}">
+          <div class="t" style="${on ? "" : "text-decoration:line-through;color:var(--hint)"}">${h(i.name)}</div>
+          ${i.price !== "" && i.price !== null ? `<div class="s num">${h(priceTxt(i.price))}</div>` : ""}</div>${sw("i", ik, on, "Показывать позицию")}</div>`; }).join("")}
+        <div class="row" style="padding:10px 0 6px;gap:8px"><button class="btn sm ghost" data-act="bmItem" data-row="0" data-sec="${sc.row}" data-sk="${h(sk)}">＋ Позиция</button>
+          <button class="btn sm ghost" data-act="bmSec" data-row="${sc.row}">Раздел…</button></div></div>` : ""}</div>`;
+  }).join("");
+  return blocks + `<button class="btn ghost" data-act="bmSec" data-row="0">＋ Раздел</button>`;
+}
+function bmFind(row) {
+  for (const sc of S.amEdit.sections) { const i = sc.items.findIndex(x => x.row === row); if (i >= 0) return { sc, i, it: sc.items[i] }; }
+  return null;
+}
+ACT.bmItem = ds => {
+  const row = Number(ds.row), f = row ? bmFind(row) : null;
+  if (row && !f) return toast("Меню изменилось — обнови экран");
+  S.bm = { kind: "item", row, sec: Number(ds.sec), sk: ds.sk, was: f ? f.it.name : "", v: f ? f.it : { name: "", name_en: "", price: "", desc: "", desc_en: "" } };
+  push(renderBarMenuForm);
+};
+ACT.bmSec = ds => {
+  const row = Number(ds.row), sc = row ? S.amEdit.sections.find(x => x.row === row) : null;
+  S.bm = { kind: "section", row, was: sc ? sc.name : "", empty: sc ? !sc.items.length : true, v: sc ? { name: sc.name, name_en: sc.name_en } : { name: "", name_en: "" } };
+  push(renderBarMenuForm);
+};
+function renderBarMenuForm() {
+  const b = S.bm, v = b.v, it = b.kind === "item", fld = (id, label, val, ph, area) => `<label class="l" for="${id}">${label}</label>` +
+    (area ? `<textarea class="f" id="${id}" rows="2" maxlength="500" placeholder="${ph}">${h(val)}</textarea>`
+      : `<input class="f" id="${id}" maxlength="120" autocomplete="off" placeholder="${ph}" value="${h(val)}">`);
+  setHead(it ? (b.row ? "Позиция" : "Новая позиция") : (b.row ? "Раздел" : "Новый раздел"), "меню бара");
+  const f = it && b.row ? bmFind(b.row) : null;
+  view.innerHTML = `<div class="card">${fld("bmName", "Название", v.name, "Например, Негрони")}
+    ${fld("bmEn", "Название ENG", v.name_en, "Negroni")}
+    ${it ? fld("bmPrice", "Цена", typeof v.price === "number" ? String(v.price) : v.price, "750 или 350 / 800").replace("<input", '<input inputmode="decimal"') : ""}
+    ${it ? fld("bmDesc", "Описание", v.desc, "Состав, объём порции", true) + fld("bmDescEn", "Описание ENG", v.desc_en, "", true) : ""}
+    ${it ? '<div class="muted small" style="margin-top:8px">Нужна цена или описание — иначе таблица посчитает строку разделом.</div>' : ""}
+    <div class="row" style="margin-top:12px;gap:8px"><button class="btn" data-act="bmSave">Сохранить</button>
+      ${it && f ? `<button class="btn ghost sm" data-act="bmMove" data-d="-1" ${f.i === 0 ? "disabled" : ""} aria-label="Выше">↑</button>
+        <button class="btn ghost sm" data-act="bmMove" data-d="1" ${f.i === f.sc.items.length - 1 ? "disabled" : ""} aria-label="Ниже">↓</button>` : ""}</div>
+    ${b.row && (it || b.empty) ? `<button class="btn danger" style="margin-top:10px" data-act="bmDel">Удалить${it ? " позицию" : " раздел"}</button>` : ""}
+    ${b.row && !it && !b.empty ? '<div class="muted small" style="margin-top:10px">Удалить можно только пустой раздел — сначала перенеси или удали позиции.</div>' : ""}</div>`;
+}
+function bmApply(r, msg) {
+  S.amEdit = r; S.menu = null; LS.set("menu", null);
+  if (S.bm && S.bm.sk) S.am.open.add(S.bm.sk);
+  toast(msg || "Сохранено");
+}
+async function bmCall(body, el) {
+  if (el) el.disabled = true;
+  try { return await api("admin_barmenu_save", body); }
+  catch (e) { toast(e.message); if (el) el.disabled = false; return null; }
+}
+ACT.bmSave = async (ds, el) => {
+  const b = S.bm, g = id => ($("#" + id) ? $("#" + id).value : "");
+  const body = b.kind === "item"
+    ? { name: g("bmName"), name_en: g("bmEn"), price: g("bmPrice"), desc: g("bmDesc"), desc_en: g("bmDescEn"),
+      ...(b.row ? { op: "update_item", row: b.row, was: b.was } : { op: "add_item", section_row: b.sec }) }
+    : { name: g("bmName"), name_en: g("bmEn"), ...(b.row ? { op: "rename_section", row: b.row, was: b.was } : { op: "add_section" }) };
+  if (!body.name.trim()) return toast("Впиши название");
+  const r = await bmCall(body, el);
+  if (r) { bmApply(r); back(); }
+};
+ACT.bmDel = async (ds, el) => {
+  const b = S.bm;
+  if (!(await confirmBox(b.kind === "item" ? `Удалить «${b.was}» из меню?` : `Удалить раздел «${b.was}»?`))) return;
+  const r = await bmCall(b.kind === "item" ? { op: "delete_item", row: b.row, was: b.was } : { op: "delete_section", row: b.row, was: b.was }, el);
+  if (r) { bmApply(r, "Удалено"); back(); }
+};
+ACT.bmMove = async (ds, el) => {
+  const b = S.bm, f = bmFind(b.row);
+  if (!f) return;
+  const d = Number(ds.d), r = await bmCall({ op: "move_item", row: b.row, was: b.was, dir: d }, el);
+  if (!r) return;
+  bmApply(r, "Порядок изменён");
+  const sc = r.sections.find(x => x.row === f.sc.row), ni = sc && sc.items[f.i + d];
+  if (ni && ni.name === b.was) b.row = ni.row;
+  renderBarMenuForm();
+};
 ACT.amMode = ds => { S.am.mode = ds.m; drawAdminMenu(); };
 ACT.amSec = ds => { if (S.am.open.has(ds.k)) S.am.open.delete(ds.k); else S.am.open.add(ds.k); drawAdminMenu(); };
 
