@@ -50,7 +50,18 @@ const S = { me: null, tab: "home", tk: null, stack: [], sched: { offset: 0, day:
  * id скрипта заведения из ссылки (?s=…): страница общая для всех заведений. Берём только скрипт Google.
  * Пусто — страница Bus (адрес скрипта из config.js).
  */
-const SRV = (() => { const s = new URLSearchParams(location.search).get("s") || ""; return /^AKfy[\w-]{20,200}$/.test(s) ? s : ""; })();
+const SRV = (() => {
+  const ok = (x) => (/^AKfy[\w-]{20,200}$/.test(x || "") ? x : "");
+  const s = ok(new URLSearchParams(location.search).get("s"));
+  // Иконка на телефоне (PWA) открывает страницу без ?s= — тогда берём заведение, с которым открывали в прошлый раз.
+  // Ключ по адресу страницы: Bus и заведения живут на одном домене, страницу Bus это не трогает.
+  const key = "bar:srv:" + location.pathname;
+  try {
+    if (s) localStorage.setItem(key, s);
+    else if (!(window.BAR_CONFIG || {}).API_URL) return ok(localStorage.getItem(key));
+  } catch (e) {}
+  return s;
+})();
 
 /** Настройки заведения с сервера (S.me.cfg). Нет cfg (старый сервер Bus) — всё как у Bus; у заведения — ничего от Bus. */
 const CFG_DEFAULT = SRV ? {
@@ -2831,7 +2842,7 @@ function renderLogin(note) {
   clearInterval(S.webPoll);
   $("#tabs").style.display = "none";
   const name = cfg().bar_name;
-  setHead(name || "Бар", "приложение на компьютере");
+  setHead(name || "Бар", "приложение в браузере");
   document.title = name || "Бар";
   view.innerHTML = `<div class="card weblogin">
       <div class="wl-ic">💻</div><h3>Вход в приложение</h3>
