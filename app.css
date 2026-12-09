@@ -496,3 +496,17 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
   :root[data-web] .weblogin { margin-top: 8vh; }
   :root[data-web] body:has(#tabs[style*="none"]) { padding-left: 0; }  /* экран входа — без меню слева */
 }
+
+/* правка техкарт (владелец) */
+.tke-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tke-ing { padding: 10px 0; border-top: 1px solid var(--line); }
+.tke-ing:first-of-type { border-top: 0; }
+.tke-l1 { display: grid; grid-template-columns: minmax(0, 1fr) 74px 70px; gap: 6px; }
+.tke-l2 { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.tke-l1 input, .tke-l2 input.tke-b { min-width: 0; }
+.tke-l2 .tke-b { flex: 1 1 0; }
+.tke-pf { flex: none; }
+.tke-chk { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--hint); white-space: nowrap; }
+.tke-chk input { width: 18px; height: 18px; margin: 0; }
+.tke-ctl { flex: none; display: inline-flex; gap: 4px; }
+.tke-ctl .btn.sm { padding: 6px 9px; min-width: 32px; }

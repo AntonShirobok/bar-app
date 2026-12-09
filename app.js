@@ -653,6 +653,8 @@ ACT.calendar = async (ds, el) => {
 // ================= ТК =================
 async function loadTK() {
   if (!S.tk) S.tk = await api("tk");
+  // владелец: данные для правки (с номерами строк); ошибка («правится в таблице») — кнопок правки нет
+  if (S.me.is_owner && S.tkAdm === undefined) S.tkAdm = await api("admin_tk").catch(() => false);
   return S.tk;
 }
 async function renderTK() {
@@ -663,6 +665,7 @@ async function renderTK() {
   const f = S.tkf;
   let html = `<input class="search" id="tkq" placeholder="Поиск по названию или составу" value="${h(f.q)}">`;
   html += `<div class="chips">${d.sheets.map(s => `<button class="chip ${!f.q && f.sheet === s.idx ? "on" : ""}" data-act="tkSheet" data-i="${s.idx}">${h(s.title)}</button>`).join("")}</div>`;
+  if (S.tkAdm) html += `<div style="margin:0 0 10px"><button class="btn ghost sm" data-act="tkNew">＋ Техкарта</button></div>`;
   html += `<div id="tkList"></div>`;
   view.innerHTML = html;
   $("#tkq").addEventListener("input", e => { f.q = e.target.value; drawTKList(); view.querySelectorAll(".chip").forEach(c => c.classList.toggle("on", !f.q && Number(c.dataset.i) === f.sheet)); });
@@ -725,6 +728,8 @@ function renderRecipe(id, calc) {
       <button class="btn sm ghost" data-act="stockPick" data-n="${h(c.stock.name)}">Другая ТК</button></div></div>` : "";
   html += `<div class="card"><div class="row between"><h3>${r.pf ? "🧪 " : ""}${h(r.name)}</h3>${badge(r)}</div>
     <div class="muted small">${[r.yield ? `выход ${fmt(r.yield)} ${h(r.unit)}` : "", r.packets && !r.pf ? `${fmt(r.packets)} пак.` : "", r.portion && !r.pf ? `порция ${fmt(r.portion)} ${h(r.unit)}` : ""].filter(Boolean).join(" · ")}</div>`;
+  const ed = tkAdmFind(r.name);
+  if (ed) html += `<button class="btn ghost sm" style="margin-top:8px" data-act="tkEdit" data-from="recipe" data-sheet="${h(ed.sh.name)}" data-row="${ed.rec.row}">✎ Править</button>`;
   if (r.allergens.length) html += `<div style="margin-top:8px">${r.allergens.map(a => `<span class="tag warn">${h(S.tk.allergen_titles[a])}</span>`).join(" ")}
     ${r.allergens_checked ? "" : '<span class="muted small">— подсказка, не проверено</span>'}</div>`;
   html += `</div><div class="card"><h2>Пересчитать</h2><div class="chips">
@@ -737,7 +742,7 @@ function renderRecipe(id, calc) {
   r.ing.forEach((i, n) => {
     const a = amounts[n];
     const name = i.link ? `<span class="pf" data-act="recipe" data-id="${i.link}">🧪 ${h(i.name)}</span>` : h(i.name);
-    html += `<tr><td>${name}</td><td class="r num">${a !== null && a !== undefined ? `${fmt(a)} ${h(i.unit)}` : '<span class="muted">—</span>'}</td></tr>`;
+    html += `<tr><td>${name}${i.brand ? ` <span class="muted small">${h(i.brand)}</span>` : ""}</td><td class="r num">${a !== null && a !== undefined ? `${fmt(a)} ${h(i.unit)}` : '<span class="muted">—</span>'}</td></tr>`;
   });
   html += `</table></div>`;
   if (r.method) html += `<div class="card"><h2>Приготовление</h2><div class="method">${h(r.method.trim())}</div></div>`;
@@ -754,6 +759,149 @@ ACT.calcMode = ds => {
   const r = byId(ds.id), ps = packetSize(r);
   const n = ds.m === "ml" ? (r.yield || 1000) : ds.m === "pack" ? (r.packets || 1) : ds.m === "port" ? Math.round((r.yield || 0) / (r.portion || 1)) || 10 : 1;
   replaceTop(() => renderRecipe(ds.id, { mode: ds.m, n }));
+};
+
+// ================= ТК: правка (только владелец) =================
+const TK_UNITS = ["мл", "г", "шт", "дэш", "ст.л"];
+const tkeKey = s => norm(String(s || "")).replace(/\s+/g, " ").trim();
+/** Рецепт в данных для правки (admin_tk) — по названию; там же настоящие номера строк в таблице. */
+function tkAdmFind(name) {
+  if (!S.tkAdm) return null;
+  for (const sh of S.tkAdm.sheets) { const rec = sh.recipes.find(r => r.name === name); if (rec) return { sh, rec }; }
+  return null;
+}
+function tkeNum(s) { const t = String(s === null || s === undefined ? "" : s).replace(",", ".").replace(/\s/g, ""); return t === "" ? null : Number(t); }
+function tkeBlank() { return { name: "", amount: "", unit: "мл", brand: "", brand_menu: false, per: null, oa: undefined }; }
+function tkeOpen(sheet, row, from) {
+  const sh = S.tkAdm && S.tkAdm.sheets.find(s => s.name === sheet), rec = row && sh ? sh.recipes.find(r => r.row === row) : null;
+  if (!sh || (row && !rec)) return toast("Техкарты изменились — обнови экран");
+  const nz = x => x === null || x === undefined ? "" : String(x);
+  const v = rec
+    ? { name: rec.name, marker: /new/i.test(rec.marker) ? "NEW" : /вывод/i.test(rec.marker) ? "вывод" : "", yield: nz(rec.yield), portion: nz(rec.portion), packets: nz(rec.packets), method: rec.method || "",
+      ing: rec.ing.map(i => ({ name: i.name, amount: nz(i.amount), unit: i.unit || "", brand: i.brand || "", brand_menu: !!i.brand_menu, per: i.per, oa: i.amount })) }
+    : { name: "", marker: "", yield: "", portion: "", packets: "", method: "", ing: [tkeBlank()] };
+  S.tke = { sheet, row: row || null, was: rec ? rec.name : "", from, v, oy: rec ? rec.yield : null, op: rec ? rec.portion : null };
+  push(renderTkForm);
+}
+ACT.tkEdit = ds => tkeOpen(ds.sheet, Number(ds.row), ds.from || "recipe");
+ACT.tkNew = ds => {
+  const adm = S.tkAdm;
+  if (!adm || !adm.sheets.length) return toast("Сначала заведи лист (Админ → Техкарты)");
+  let name = ds.sheet;
+  if (!name) {  // по открытой вкладке списка
+    const cur = S.tk && S.tk.sheets.find(s => s.idx === S.tkf.sheet);
+    const m = cur && adm.sheets.find(s => cur.title.includes(s.name.replace(/^ТК\s*/i, "")));
+    name = (m || adm.sheets[0]).name;
+  }
+  tkeOpen(name, 0, ds.from || "list");
+};
+/** Значения формы → в состояние (перед любой перерисовкой). */
+function tkeRead() {
+  const b = S.tke, g = id => { const e = $("#" + id); return e ? e.value : ""; };
+  if ($("#tkeSheet")) b.sheet = g("tkeSheet");
+  Object.assign(b.v, { name: g("tkeName"), marker: g("tkeMarker"), yield: g("tkeYield"), portion: g("tkePortion"), packets: g("tkePackets"), method: g("tkeMethod") });
+  view.querySelectorAll(".tke-ing").forEach(row => {
+    const i = b.v.ing[Number(row.dataset.i)];
+    if (!i) return;
+    i.name = row.querySelector(".tke-n").value; i.amount = row.querySelector(".tke-a").value; i.unit = row.querySelector(".tke-u").value;
+    i.brand = row.querySelector(".tke-b").value; i.brand_menu = row.querySelector(".tke-m").checked;
+  });
+}
+function tkeRow(i, n, total, pf) {
+  const isPf = pf.has(tkeKey(i.name));
+  return `<div class="tke-ing" data-i="${n}">
+    <div class="tke-l1"><input class="f tke-n" list="tkeNames" maxlength="120" autocomplete="off" placeholder="Ингредиент" value="${h(i.name)}" aria-label="Ингредиент">
+      <input class="f tke-a num" inputmode="decimal" placeholder="Кол-во" value="${h(i.amount)}" aria-label="Количество">
+      <input class="f tke-u" list="tkeUnits" maxlength="20" autocomplete="off" placeholder="Ед." value="${h(i.unit)}" aria-label="Единица"></div>
+    <div class="tke-l2"><span class="tke-pf" title="заготовка" ${isPf ? "" : "hidden"}>🧪</span>
+      <input class="f tke-b" list="tkeBrands" maxlength="80" autocomplete="off" placeholder="Бренд" value="${h(i.brand)}" aria-label="Бренд">
+      <label class="tke-chk"><input class="tke-m" type="checkbox" ${i.brand_menu ? "checked" : ""}> в меню</label>
+      <span class="tke-ctl"><button class="btn ghost sm" data-act="tkeMove" data-i="${n}" data-d="-1" ${n === 0 ? "disabled" : ""} aria-label="Выше">↑</button><button class="btn ghost sm" data-act="tkeMove" data-i="${n}" data-d="1" ${n === total - 1 ? "disabled" : ""} aria-label="Ниже">↓</button><button class="btn ghost sm" data-act="tkeDelIng" data-i="${n}" aria-label="Убрать">✕</button></span></div></div>`;
+}
+function renderTkForm() {
+  const b = S.tke, v = b.v, adm = S.tkAdm;
+  if (!adm) { view.innerHTML = empty("😕", "Правка недоступна"); return; }
+  const pf = new Set(adm.pf.map(tkeKey));
+  const names = [...new Set(adm.suggest.names.concat(adm.pf))];
+  setHead(b.row ? "Техкарта" : "Новая техкарта", b.sheet.replace(/^ТК\s*/i, ""));
+  const fld = (id, label, val, extra) => `<label class="l" for="${id}">${label}</label><input class="f" id="${id}" autocomplete="off" value="${h(val)}" ${extra || ""}>`;
+  view.innerHTML = `<div class="card">
+    ${b.row ? "" : `<label class="l" for="tkeSheet">Лист</label><select class="f" id="tkeSheet">${adm.sheets.map(s => `<option value="${h(s.name)}" ${s.name === b.sheet ? "selected" : ""}>${h(s.name.replace(/^ТК\s*/i, ""))}</option>`).join("")}</select>`}
+    ${fld("tkeName", "Название", v.name, 'maxlength="120" placeholder="Например, Негрони"')}
+    <label class="l" for="tkeMarker">Пометка</label><select class="f" id="tkeMarker">${[["", "нет"], ["NEW", "NEW — новинка"], ["вывод", "вывод — убираем"]].map(([k, t]) => `<option value="${k}" ${v.marker === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+    <div class="tke-3"><div>${fld("tkeYield", "Выход", v.yield, 'inputmode="decimal"')}</div><div>${fld("tkePortion", "Порция", v.portion, 'inputmode="decimal"')}</div><div>${fld("tkePackets", "Пакеты", v.packets, 'inputmode="decimal"')}</div></div>
+    <label class="l" for="tkeMethod">Приготовление</label><textarea class="f" id="tkeMethod" rows="4" maxlength="1000" placeholder="Как готовить">${h(v.method)}</textarea></div>
+  <div class="card"><h2>Ингредиенты</h2>${v.ing.map((i, n) => tkeRow(i, n, v.ing.length, pf)).join("")}
+    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" data-act="tkeAdd">＋ Ингредиент</button>
+      <select class="f" id="tkePfAdd" style="width:auto;max-width:60%" ${adm.pf.length ? "" : "disabled"}><option value="">＋ Заготовка…</option>${adm.pf.map(x => `<option>${h(x)}</option>`).join("")}</select></div>
+    <div class="muted small" style="margin-top:8px">Бренд — свободным текстом. Галочка «в меню» — марка попадёт в состав в меню рядом с названием.</div></div>
+  <div class="card"><div class="row" style="gap:8px"><button class="btn" data-act="tkeSave">Сохранить</button></div>
+    ${b.row ? `<button class="btn danger" style="margin-top:10px" data-act="tkeDel">Удалить техкарту</button>` : ""}</div>
+  <datalist id="tkeNames">${names.map(x => `<option value="${h(x)}">`).join("")}</datalist>
+  <datalist id="tkeBrands">${adm.suggest.brands.map(x => `<option value="${h(x)}">`).join("")}</datalist>
+  <datalist id="tkeUnits">${TK_UNITS.map(x => `<option value="${x}">`).join("")}</datalist>`;
+  view.querySelectorAll(".tke-n").forEach(inp => inp.addEventListener("input", () => {
+    inp.closest(".tke-ing").querySelector(".tke-pf").hidden = !pf.has(tkeKey(inp.value));
+  }));
+  $("#tkePfAdd").addEventListener("change", e => {
+    const name = e.target.value;
+    if (!name) return;
+    tkeRead();
+    const last = v.ing[v.ing.length - 1];
+    const x = Object.assign(tkeBlank(), { name });
+    if (last && !last.name.trim() && last.amount === "") v.ing[v.ing.length - 1] = x; else v.ing.push(x);
+    renderTkForm();
+    const rows = view.querySelectorAll(".tke-ing"), a = rows[v.ing.indexOf(x)].querySelector(".tke-a");
+    a.focus(); a.scrollIntoView({ block: "center" });
+  });
+}
+ACT.tkeAdd = () => {
+  tkeRead(); S.tke.v.ing.push(tkeBlank()); renderTkForm();
+  const rows = view.querySelectorAll(".tke-ing"), n = rows[rows.length - 1].querySelector(".tke-n");
+  n.focus(); n.scrollIntoView({ block: "center" });
+};
+ACT.tkeDelIng = ds => { tkeRead(); S.tke.v.ing.splice(Number(ds.i), 1); renderTkForm(); };
+ACT.tkeMove = ds => {
+  tkeRead();
+  const a = S.tke.v.ing, i = Number(ds.i), j = i + Number(ds.d);
+  if (j < 0 || j >= a.length) return;
+  [a[i], a[j]] = [a[j], a[i]]; renderTkForm();
+};
+/** Правка записана: свежие данные для правки, локальные кеши сброшены, форма (и экран рецепта под ней) закрыты. */
+function tkeApply(r, msg) {
+  S.tkAdm = r; S.tk = null; S.menu = null; LS.set("menu", null);
+  toast(msg || "Сохранено");
+  if (S.tke && S.tke.from === "recipe") S.stack.pop();  // карточка рецепта под формой устарела — сразу к списку
+  back();
+}
+ACT.tkeSave = async (ds, el) => {
+  tkeRead();
+  const b = S.tke, v = b.v, Y = tkeNum(v.yield), P = tkeNum(v.portion);
+  if (!v.name.trim()) return toast("Впиши название");
+  const rows = v.ing.filter(i => i.name.trim());
+  if (!rows.length) return toast("Добавь хотя бы один ингредиент");
+  const ing = rows.map(i => {
+    const A = tkeNum(i.amount);
+    let per = null;
+    if (A !== null && isFinite(A) && Y && P && isFinite(Y) && isFinite(P)) {
+      const same = i.per !== null && i.per !== undefined && A === i.oa && Y === b.oy && P === b.op;
+      per = same ? i.per : Math.round(A * P / Y * 100) / 100;  // «на порцию» пересчитываем, только если поменяли количество, выход или порцию
+    } else if (A === null && i.per !== undefined) per = i.per;
+    return { name: i.name, amount: i.amount, unit: i.unit, per, brand: i.brand, brand_menu: i.brand_menu };
+  });
+  el.disabled = true;
+  try {
+    const r = await api("admin_tk_save", { op: "save_recipe", sheet: b.sheet, row: b.row, was: b.was, name: v.name, marker: v.marker,
+      yield: v.yield, portion: v.portion, packets: v.packets, method: v.method, ing });
+    tkeApply(r);
+  } catch (e) { toast(e.message); el.disabled = false; }
+};
+ACT.tkeDel = async (ds, el) => {
+  const b = S.tke;
+  if (!(await confirmBox(`Удалить техкарту «${b.was}»? Строки уберутся из таблицы.`))) return;
+  el.disabled = true;
+  try { tkeApply(await api("admin_tk_save", { op: "delete_recipe", sheet: b.sheet, row: b.row, was: b.was }), "Удалено"); }
+  catch (e) { toast(e.message); el.disabled = false; }
 };
 
 // ================= ЗАГОТОВКИ =================
@@ -1361,12 +1509,13 @@ function drawAdminHome() {
     ${mod("checkin") && cfg().counters.length ? t("aSec", "counters", "🥃", "Счётчики", h(cfg().counters.map(c => c.title).join(", "))) : ""}
     ${mod("tips") || mod("salary") || mod("waiters") ? t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет") : ""}
     ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", "Править и скрывать позиции") : ""}
+    ${mod("tk") ? t("aSec", "tk", "📋", "Техкарты", "Править рецепты и заготовки") : ""}
     ${t("aSec", "settings", "🛠", "Настройки бара", "Название, разделы, роли")}
     ${t("aSec", "data", "⚙️", "Данные", a.bot_online ? "бот на связи" : "бот не на связи", !a.bot_online)}
   </div>`;
 }
 ACT.aCat = ds => push(() => renderAdminList(ds.c));
-ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" ? renderAdminCounters : ds.c === "menu" ? renderAdminMenu
+ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" ? renderAdminCounters : ds.c === "menu" ? renderAdminMenu : ds.c === "tk" ? renderAdminTk
   : ds.c === "settings" ? renderAdminSettings : renderAdminData);
 
 // ---------- админка: что показывать в меню ----------
@@ -1504,6 +1653,31 @@ ACT.bmMove = async (ds, el) => {
 };
 ACT.amMode = ds => { S.am.mode = ds.m; drawAdminMenu(); };
 ACT.amSec = ds => { if (S.am.open.has(ds.k)) S.am.open.delete(ds.k); else S.am.open.add(ds.k); drawAdminMenu(); };
+
+// ---------- админка: техкарты ----------
+async function renderAdminTk() {
+  setHead("Техкарты", "рецепты и заготовки");
+  if (!S.tkAdm) loading();
+  try { S.tkAdm = await api("admin_tk"); } catch (e) { return fail(e); }
+  drawAdminTk();
+}
+function drawAdminTk() {
+  const d = S.tkAdm;
+  view.innerHTML = `<div class="muted small" style="margin:0 4px 8px">Правки сразу записываются в таблицу техкарт.</div>` +
+    d.sheets.map(s => `<div class="card"><h2>${h(s.name.replace(/^ТК\s*/i, ""))} · ${s.recipes.length}${s.hidden ? " · скрыт" : ""}</h2>
+      <div class="list">${s.recipes.map(r => `<div class="item tap chev" data-act="tkEdit" data-from="admin" data-sheet="${h(s.name)}" data-row="${r.row}">
+        <div class="grow"><div class="t">${r.pf ? "🧪 " : ""}${h(r.name)} ${badge(r)}</div><div class="s">${h(r.ing.slice(0, 4).map(i => i.name).join(", "))}${r.ing.length > 4 ? "…" : ""}</div></div></div>`).join("")}</div>
+      <button class="btn ghost sm" style="margin-top:10px" data-act="tkNew" data-from="admin" data-sheet="${h(s.name)}">＋ Техкарта</button></div>`).join("") +
+    `<div class="card"><h2>Новый лист</h2><div class="row" style="gap:8px"><input class="f" id="tkSheetName" maxlength="60" autocomplete="off" placeholder="Например, Кухня">
+      <button class="btn sm" data-act="tkAddSheet">Создать</button></div><div class="muted small" style="margin-top:6px">Лист получит название «ТК …» и шапку колонок.</div></div>`;
+}
+ACT.tkAddSheet = async (ds, el) => {
+  const name = $("#tkSheetName").value.trim();
+  if (!name) return toast("Впиши название листа");
+  el.disabled = true;
+  try { S.tkAdm = await api("admin_tk_save", { op: "add_sheet", name }); S.tk = null; toast("Лист создан"); drawAdminTk(); }
+  catch (e) { toast(e.message); el.disabled = false; }
+};
 
 // ---------- админка: автозаполнение графика ----------
 async function renderAdminSchedfill() {
@@ -1990,7 +2164,7 @@ ACT.aNm = async (ds, el) => {
   } catch (e) { toast(e.message); }
   el.disabled = false;
 };
-ACT.aRefresh = async (ds, el) => { el.disabled = true; try { await api("admin_refresh"); S.tk = null; S.al = null; toast("Обновил"); } catch (e) { toast(e.message); } el.disabled = false; };
+ACT.aRefresh = async (ds, el) => { el.disabled = true; try { await api("admin_refresh"); S.tk = null; S.tkAdm = undefined; S.al = null; toast("Обновил"); } catch (e) { toast(e.message); } el.disabled = false; };
 ACT.aAllergen = async (ds, el) => { el.disabled = true; try { const r = await api("admin_allergen_fill"); S.al = null; toast(r.added ? `Добавил позиций: ${r.added}` : "Новых позиций нет"); if (tg) tg.openLink(r.url); else window.open(r.url); } catch (e) { toast(e.message); } el.disabled = false; };
 ACT.aOpen = ds => push(ds.s === "tips" ? () => renderAdminTips() : () => renderAdminSalary(0));
 /** Только просмотр: выбор листа здесь не меняет, куда пишется неделя. */
