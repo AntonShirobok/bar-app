@@ -1360,7 +1360,7 @@ function drawAdminHome() {
     ${t("aCat", "closed", ADMIN_CATS.closed.icon, "Доступ закрыт", `${n("closed")} чел.`)}
     ${mod("checkin") && cfg().counters.length ? t("aSec", "counters", "🥃", "Счётчики", h(cfg().counters.map(c => c.title).join(", "))) : ""}
     ${mod("tips") || mod("salary") || mod("waiters") ? t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет") : ""}
-    ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", "Скрыть разделы и позиции") : ""}
+    ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", "Править и скрывать позиции") : ""}
     ${t("aSec", "settings", "🛠", "Настройки бара", "Название, разделы, роли")}
     ${t("aSec", "data", "⚙️", "Данные", a.bot_online ? "бот на связи" : "бот не на связи", !a.bot_online)}
   </div>`;
@@ -1372,7 +1372,7 @@ ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" 
 // ---------- админка: что показывать в меню ----------
 /** Разделы и позиции с переключателями: выключил — у всех пропало из меню (в таблицах ничего не меняется). */
 async function renderAdminMenu() {
-  setHead("Меню", "что показывать");
+  setHead("Меню", "правка и показ");
   S.am = S.am || { mode: "bar", open: new Set() };
   if (!S.amData) loading();
   try { S.amData = await api("admin_menu"); } catch (e) { return fail(e); }
