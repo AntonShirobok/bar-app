@@ -2715,6 +2715,7 @@ const isVisitorRow = u => !u.owner && !["approved", "pending", "rejected"].inclu
 function userTag(u) {
   if (u.owner) return '<span class="tag">владелец</span>';
   if (u.status === "pending") return '<span class="tag warn">заявка</span>';
+  if (u.fired) return `<span class="tag bad">уволен ${h(u.fired.slice(8, 10) + "." + u.fired.slice(5, 7))}</span>`;
   if (u.status === "rejected") return '<span class="tag bad">закрыт</span>';
   if (isVisitorRow(u)) return '<span class="tag">гостевой вход</span>';
   return `<span class="tag">${h(u.role || cfg().guest_role)}</span>`;
@@ -2741,8 +2742,8 @@ function renderAdminList(cat) {
     if (!withSearch) { $("#aList").innerHTML = `<div class="card" style="padding:0"><div class="list" style="margin:0">${list.map(row).join("")}</div></div>`; return; }
     // «Пользователи»: группы-раскрывашки; «В системе» и «Доступ закрыт» свёрнуты, при поиске раскрываются сами
     S.admOpen = S.admOpen || new Set(["pending", "visitor"]);
-    const groupOf = u => u.status === "pending" ? "pending" : u.status === "approved" ? "in" : u.status === "rejected" ? "closed" : "visitor";
-    const groups = [["pending", "🔔 Заявки"], ["visitor", "👋 Гостевой вход"], ["in", "✅ В системе"], ["closed", "🚫 Доступ закрыт"]];
+    const groupOf = u => u.status === "pending" ? "pending" : u.status === "approved" ? "in" : u.fired ? "fired" : u.status === "rejected" ? "closed" : "visitor";
+    const groups = [["pending", "🔔 Заявки"], ["visitor", "👋 Гостевой вход"], ["in", "✅ В системе"], ["closed", "🚫 Доступ закрыт"], ["fired", "🧳 Уволены"]];
     $("#aList").innerHTML = groups.map(([k, title]) => {
       const g = list.filter(u => groupOf(u) === k);
       if (!g.length) return "";
@@ -3374,17 +3375,20 @@ function renderAdminUser(id) {
 function drawAdminUser(p) {
   const u = p.user, sg = p.suggest;
   const cur = S.adm && S.adm.users.find(x => x.id === u.id);
-  if (cur) u.status = cur.status;
+  if (cur) { u.status = cur.status; u.fired = cur.fired || ""; u.fired_role = cur.fired_role || u.fired_role || ""; }
   const secs = {};
   p.schedule.forEach(x => (secs[x.section] = secs[x.section] || []).push(x.name));
   const sn = u.schedule_name || sg.schedule_name || "", tn = u.tips_name || sg.tips_name || "";
   const rl = u.role && !isVipRole(u.role) ? u.role : (sg.role || u.role || "");
   const hint = (c, s) => !c && s ? ' <span class="tag warn">подсказка</span>' : "";
-  const status = u.owner ? "владелец" : ({ approved: "есть доступ", pending: "ждёт разрешения", rejected: "доступ закрыт" }[u.status] || "гостевой вход, без доступа");
+  const status = u.fired ? `уволен · последняя смена ${h(human(u.fired))}` : u.owner ? "владелец" : ({ approved: "есть доступ", pending: "ждёт разрешения", rejected: "доступ закрыт" }[u.status] || "гостевой вход, без доступа");
   view.innerHTML = `<div class="card row" style="gap:12px"><div class="ava big">${h(initials(u.name))}</div>
     <div class="grow"><h3>${h(u.name || "Без имени")}</h3><div class="muted small">${u.username ? "@" + h(u.username) + " · " : ""}${status}</div></div></div>
-    ${u.owner ? "" : `<div class="btns" style="margin-bottom:10px">${u.status === "approved"
-      ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Закрыть доступ</button>`
+    ${u.fired ? `<div class="card"><div class="muted small">Последняя роль: ${h(u.fired_role || u.role || "—")}. Ставка и имена в таблицах сохранены. «Вернуть» откроет доступ с этой ролью; в график человека добавьте сами («График → 👥 Люди»).</div>
+      <div class="btns" style="margin-top:10px"><button class="btn" data-act="aUnfire" data-id="${u.id}">Вернуть</button>
+      <button class="btn danger" data-act="aUserDel" data-id="${u.id}">Удалить навсегда</button></div></div>` : ""}
+    ${u.owner || u.fired ? "" : `<div class="btns" style="margin-bottom:10px">${u.status === "approved"
+      ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Закрыть доступ</button>${canFire(u) ? `<button class="btn ghost fire" data-act="aFire" data-id="${u.id}">Уволить</button>` : ""}`
       : `<button class="btn" data-act="aUser" data-id="${u.id}" data-ok="1">${u.status === "pending" ? "Пустить" : isVisitorRow(u) ? (cfg().guest_role === "ВИП-гость" ? "Сделать ВИП-гостем" : `Сделать: ${h(cfg().guest_role)}`) : "Открыть доступ"}</button>
          ${u.status === "pending" ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Отклонить</button>` : ""}`}</div>`}
     <div class="card">
@@ -3413,6 +3417,83 @@ function drawAdminUser(p) {
     } catch (e) { w.checked = !w.checked; toast(e.message); }
   });
 }
+/** «Уволить» — только заведениям (у Bus приглашения отвечают отказом — по ним и узнаём) и только сотруднику с ролью. */
+const canFire = u => u.status === "approved" && !u.owner && S.invs !== false && u.role && !isVipRole(u.role);
+ACT.aFire = ds => push(() => renderFire(Number(ds.id)));
+async function renderFire(id) {
+  const u = (S.adm && S.adm.users.find(x => x.id === id)) || { name: "" };
+  setHead("Уволить", u.name || "");
+  const today = S.me.today, min = (() => { const d = dt(today); d.setDate(d.getDate() - 31); return iso10(d); })();
+  S.fire = { id, day: today, notify: false, text: "" };
+  view.innerHTML = `<div class="card"><label class="l" style="margin-top:0">Дата последней смены</label>
+      <input class="f" id="fDay" type="date" value="${today}" min="${min}">
+      <div class="muted small" style="margin-top:4px">Смены в графике после этой даты уберутся.</div></div>
+    <div id="fInfo"></div>
+    <div class="card"><label class="row" style="gap:8px"><input type="checkbox" id="fNotify"> Написать человеку</label>
+      <div id="fTextBox" style="display:none"><textarea class="f" id="fText" rows="3" maxlength="500" placeholder="Доступ к приложению закрыт. Спасибо за работу!"></textarea></div></div>
+    <button class="btn danger" id="fGo" disabled>Уволить</button>
+    <div class="muted small" style="margin-top:8px">Доступ закроется, входы с компьютера тоже. Часы и деньги за этот месяц останутся в таблице чаевых — рассчитайтесь, имя уберётся при переходе на новый месяц.</div>`;
+  $("#fNotify").addEventListener("change", e => { S.fire.notify = e.target.checked; $("#fTextBox").style.display = e.target.checked ? "" : "none"; });
+  $("#fText").addEventListener("input", e => { S.fire.text = e.target.value; });
+  $("#fDay").addEventListener("change", e => { if (e.target.value) { S.fire.day = e.target.value; fireLoad(); } });
+  $("#fGo").addEventListener("click", fireGo);
+  fireLoad();
+}
+function iso10(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+async function fireLoad() {
+  const f = S.fire, box = $("#fInfo");
+  if (!box) return;
+  box.innerHTML = `<div class="card"><div class="muted small">Считаю…</div></div>`; $("#fGo").disabled = true;
+  try {
+    const d = await api("admin_fire_preview", { id: f.id, last_day: f.day });
+    if (S.fire !== f || !$("#fInfo")) return;
+    f.name = d.name;
+    const sc = d.schedule || {}, pay = d.pay;
+    const rows = [];
+    rows.push(sc.error ? `<div class="small">📅 График: ${h(sc.error)}</div>`
+      : `<div>📅 В графике уберутся смены: <b>${sc.cleared || 0}</b>${sc.days && sc.days.length ? ` <span class="muted small">(${h(sc.days.length > 6 ? human(sc.days[0]) + " … " + human(sc.days[sc.days.length - 1]) : sc.days.map(human).join(", "))})</span>` : ""}${sc.removed ? `<div class="small muted">Из графика ${sc.removed === 1 ? "будущего месяца" : "будущих месяцев"} (${h(sc.months.join(", "))}) строка уберётся.</div>` : ""}</div>`);
+    rows.push(pay ? `<div>💰 К выдаче: за неделю <b>${money(pay.week)}</b>, за ${h(pay.title ? pay.title.toLowerCase() : "месяц")} <b>${money(pay.month)}</b>${(pay.week || pay.month) ? `<div class="small" style="color:var(--danger)">Не забудьте рассчитаться.</div>` : ""}</div>`
+      : `<div class="muted small">💰 Таблицы чаевых для расчёта нет — посмотрите деньги вручную.</div>`);
+    if (d.invites && d.invites.length) rows.push(`<div>✉️ Отменятся приглашения на это имя: ${d.invites.length}</div>`);
+    box.innerHTML = `<div class="card soft"><h2 style="margin-top:0">${h(d.name)}${d.role ? ` · ${h(d.role)}` : ""}</h2>${rows.join('<div style="height:8px"></div>')}</div>`;
+    $("#fGo").disabled = false;
+  } catch (e) { if (S.fire === f && $("#fInfo")) box.innerHTML = `<div class="card small">${h(e.message)}</div>`; }
+}
+async function fireGo() {
+  const f = S.fire, el = $("#fGo");
+  if (!(await confirmBox(`Уволить ${f.name || "сотрудника"}? Последняя смена — ${human(f.day)}. Доступ к приложению закроется${f.notify ? ", человеку придёт сообщение" : ""}.`))) return;
+  el.disabled = true;
+  try {
+    const r = await api("admin_fire", { id: f.id, last_day: f.day, notify: f.notify, text: f.notify ? f.text.trim() : "" });
+    const u = S.adm && S.adm.users.find(x => x.id === f.id);
+    if (u) { u.status = "rejected"; u.fired = f.day; u.fired_role = u.role; LS.set("adm", S.adm); }
+    try { localStorage.removeItem(LS_PREFIX + "admp" + f.id); } catch (e) {}
+    toast(`Уволен(а)${r.pay && (r.pay.week || r.pay.month) ? `. К выдаче: неделя ${money(r.pay.week)}, месяц ${money(r.pay.month)}` : ""}`);
+    back();
+  } catch (e) { toast(e.message); el.disabled = false; }
+}
+ACT.aUnfire = async (ds, el) => {
+  const id = Number(ds.id);
+  if (!(await confirmBox("Вернуть сотрудника? Откроется доступ с прежней ролью. В график добавьте его сами."))) return;
+  el.disabled = true;
+  try {
+    const r = await api("admin_unfire", { id });
+    const u = S.adm && S.adm.users.find(x => x.id === id);
+    if (u) { u.status = "approved"; u.fired = ""; if (r.role) u.role = r.role; LS.set("adm", S.adm); }
+    toast(r.tips_error ? `Вернул, но в таблицу чаевых не вписал: ${r.tips_error}` : "Вернул, доступ открыт");
+    back();
+  } catch (e) { toast(e.message); el.disabled = false; }
+};
+ACT.aUserDel = async (ds, el) => {
+  const id = Number(ds.id);
+  if (!(await confirmBox("Удалить насовсем? Человек пропадёт из списка, его ставки и коэффициент удалятся. История часов и чаевых в таблицах и личный табель останутся. Вернуть уже не получится."))) return;
+  el.disabled = true;
+  try {
+    await api("admin_user_delete", { id });
+    if (S.adm) { S.adm.users = S.adm.users.filter(x => x.id !== id); LS.set("adm", S.adm); }
+    toast("Удалён"); back();
+  } catch (e) { toast(e.message); el.disabled = false; }
+};
 function tsCard(p, u) {
   if (!p.can_hours && !p.timesheet) return "";
   let body;

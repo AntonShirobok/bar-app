@@ -69,6 +69,7 @@ button, input, select { font: inherit; color: inherit; }
 .btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 12px; font-weight: 600;
   background: var(--accent); color: var(--accent-text); margin-top: 8px; cursor: pointer; }
 .btn.ghost { background: var(--soft); color: var(--accent); }
+.btn.ghost.fire { color: var(--danger); }
 .btn.danger { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 .btn.sm { display: inline-block; width: auto; padding: 6px 12px; margin: 0; font-size: 13px; border-radius: 10px; }
 .btn:disabled { opacity: .5; }
