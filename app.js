@@ -1729,11 +1729,11 @@ function seSelTargets() { return [...S.se.sel].map(k => { const [r, d] = k.split
 
 // --- выбор смены ---
 const seNorm = v => String(v || "").trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
-/** Шаблоны раздела: свои, иначе общие (если владелец их задавал), иначе частые смены раздела из листа. */
+/** Шаблоны раздела: свои, иначе частые смены раздела из листа (общего списка в интерфейсе нет). */
 function sePresetsOf(name) {
-  const d = S.se.d, by = d.presets_by_section || {}, own = (d.presets_custom_sections || []).some(x => seNorm(x) === seNorm(name));
-  if (own || !d.presets_custom) { const k = Object.keys(by).find(x => seNorm(x) === seNorm(name)); if (k && by[k].length) return by[k]; }
-  return d.presets || [];
+  const d = S.se.d, by = d.presets_by_section || {};
+  const k = Object.keys(by).find(x => seNorm(x) === seNorm(name));
+  return k && by[k].length ? by[k] : d.presets || [];
 }
 /** Группы шаблонов для выбранных клеток: по разделам тех, кого выделили (без повторов). */
 function sePresetGroups(targets) {
@@ -1976,8 +1976,7 @@ function renderSchedPresets() {
   const spr = S.spr;
   setHead("Шаблоны смен", "по разделам");
   view.innerHTML = `<div class="muted small" style="margin:0 2px 8px">Эти кнопки появляются, когда выбираешь смену у человека из раздела. Не больше 12 на раздел.</div>`
-    + spr.secs.map((c, g) => sprCard(c, g, c.name, c.custom ? "Свои шаблоны раздела." : "Сейчас — самые частые смены раздела из листа.", "Сбросить к частым")).join("")
-    + sprCard(spr.common, -1, "Общие", spr.common.custom ? "Для разделов без своих шаблонов." : "Сейчас — самые частые смены из листа. Для разделов без своих шаблонов.", "Вернуть частые из листа");
+    + spr.secs.map((c, g) => sprCard(c, g, c.name, c.custom ? "Свои шаблоны раздела." : "Сейчас — самые частые смены раздела из листа.", "Сбросить к частым")).join("");
 }
 const sprOf = ds => Number(ds.g) < 0 ? S.spr.common : S.spr.secs[Number(ds.g)];
 function sprAdd(ds, v) {
