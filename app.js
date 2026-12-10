@@ -778,7 +778,8 @@ function tkeOpen(sheet, row, from) {
   const nz = x => x === null || x === undefined ? "" : String(x);
   const v = rec
     ? { name: rec.name, marker: /new/i.test(rec.marker) ? "NEW" : /вывод/i.test(rec.marker) ? "вывод" : "", yield: nz(rec.yield), portion: nz(rec.portion), packets: nz(rec.packets), method: rec.method || "",
-      ing: rec.ing.map(i => ({ name: i.name, amount: nz(i.amount), unit: i.unit || "", brand: i.brand || "", brand_menu: !!i.brand_menu, per: i.per, oa: i.amount })) }
+      ing: rec.ing.map(i => ({ name: i.name, amount: nz(i.amount), unit: i.unit || "", brand: i.brand || "", brand_menu: !!i.brand_menu, per: i.per, oa: i.amount,
+        sm0: i.stock_match === undefined ? undefined : i.stock_match, n0: i.name, u0: i.unit || "" })) }
     : { name: "", marker: "", yield: "", portion: "", packets: "", method: "", ing: [tkeBlank()] };
   S.tke = { sheet, row: row || null, was: rec ? rec.name : "", from, v, oy: rec ? rec.yield : null, op: rec ? rec.portion : null };
   push(renderTkForm);
@@ -810,9 +811,11 @@ function tkeRead() {
 function tkeRow(i, n, total, pf) {
   const isPf = pf.has(tkeKey(i.name));
   return `<div class="tke-ing" data-i="${n}">
-    <div class="tke-l1"><input class="f tke-n" list="tkeNames" maxlength="120" autocomplete="off" placeholder="Ингредиент" value="${h(i.name)}" aria-label="Ингредиент">
+    <div class="tke-l1"><input class="f tke-n" maxlength="120" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" placeholder="Ингредиент" value="${h(i.name)}" aria-label="Ингредиент">
       <input class="f tke-a num" inputmode="decimal" placeholder="Кол-во" value="${h(i.amount)}" aria-label="Количество">
-      <input class="f tke-u" list="tkeUnits" maxlength="20" autocomplete="off" placeholder="Ед." value="${h(i.unit)}" aria-label="Единица"></div>
+      <input class="f tke-u" list="tkeUnits" maxlength="20" autocomplete="off" placeholder="Ед." value="${h(i.unit)}" aria-label="Единица">
+      <div class="tke-dd" role="listbox" hidden></div></div>
+    <div class="tke-sm small" hidden></div><div class="tke-add" hidden></div>
     <div class="tke-l2"><span class="tke-pf" title="заготовка" ${isPf ? "" : "hidden"}>🧪</span>
       <input class="f tke-b" list="tkeBrands" maxlength="80" autocomplete="off" placeholder="Бренд" value="${h(i.brand)}" aria-label="Бренд">
       <label class="tke-chk"><input class="tke-m" type="checkbox" ${i.brand_menu ? "checked" : ""}> в меню</label>
@@ -822,7 +825,6 @@ function renderTkForm() {
   const b = S.tke, v = b.v, adm = S.tkAdm;
   if (!adm) { view.innerHTML = empty("😕", "Правка недоступна"); return; }
   const pf = new Set(adm.pf.map(tkeKey));
-  const names = [...new Set(adm.suggest.names.concat(adm.pf))];
   setHead(b.row ? "Техкарта" : "Новая техкарта", b.sheet.replace(/^ТК\s*/i, ""));
   const fld = (id, label, val, extra) => `<label class="l" for="${id}">${label}</label><input class="f" id="${id}" autocomplete="off" value="${h(val)}" ${extra || ""}>`;
   view.innerHTML = `<div class="card">
@@ -837,12 +839,18 @@ function renderTkForm() {
     <div class="muted small" style="margin-top:8px">Бренд — свободным текстом. Галочка «в меню» — марка попадёт в состав в меню рядом с названием.</div></div>
   <div class="card"><div class="row" style="gap:8px"><button class="btn" data-act="tkeSave">Сохранить</button></div>
     ${b.row ? `<button class="btn danger" style="margin-top:10px" data-act="tkeDel">Удалить техкарту</button>` : ""}</div>
-  <datalist id="tkeNames">${names.map(x => `<option value="${h(x)}">`).join("")}</datalist>
   <datalist id="tkeBrands">${adm.suggest.brands.map(x => `<option value="${h(x)}">`).join("")}</datalist>
   <datalist id="tkeUnits">${TK_UNITS.map(x => `<option value="${x}">`).join("")}</datalist>`;
-  view.querySelectorAll(".tke-n").forEach(inp => inp.addEventListener("input", () => {
-    inp.closest(".tke-ing").querySelector(".tke-pf").hidden = !pf.has(tkeKey(inp.value));
-  }));
+  view.querySelectorAll(".tke-ing").forEach(row => {
+    const inp = row.querySelector(".tke-n");
+    inp.addEventListener("input", () => { row.querySelector(".tke-pf").hidden = !pf.has(tkeKey(inp.value)); tkeLabel(row); tkeDdOpen(row, true); });
+    row.querySelector(".tke-u").addEventListener("input", () => tkeLabel(row));
+    inp.addEventListener("focus", () => tkeDdOpen(row, false));
+    inp.addEventListener("click", () => { if (row.querySelector(".tke-dd").hidden) tkeDdOpen(row, false); });
+    inp.addEventListener("blur", () => setTimeout(() => tkeDdClose(row), 160));
+    inp.addEventListener("keydown", e => tkeDdKey(e, row));
+    tkeLabel(row);
+  });
   $("#tkePfAdd").addEventListener("change", e => {
     const name = e.target.value;
     if (!name) return;
@@ -855,6 +863,150 @@ function renderTkForm() {
     a.focus(); a.scrollIntoView({ block: "center" });
   });
 }
+// --- выпадающий список ингредиента: покупное из стока, заготовки, прочее ---
+const tkeBare = s => norm(String(s || "")).replace(/[^0-9a-zа-я]+/g, " ").trim();
+const tkeWords = s => [...new Set(norm(String(s || "")).split(/[^0-9a-zа-я]+/).filter(w => w && !["пф", "п", "ф", "q"].includes(w)))];
+function tkeUb(u) {
+  u = String(u || "").toLowerCase().replace(/\.$/, "").trim();
+  return u === "л" ? "мл" : u === "кг" || u === "г" ? "гр" : u;
+}
+/** Позиция стока для ингредиента — как в заказе (buyFind_): то же название или алиас, либо слова одного названия целиком в другом. */
+function tkeFind(name, unit) {
+  const items = (S.tkAdm && S.tkAdm.stock_items) || [], u = tkeUb(unit), same = items.filter(x => tkeUb(x.unit) === u);
+  const bare = tkeBare(name);
+  if (!bare) return null;
+  const hit = same.find(x => [x.name].concat(x.alias || []).some(a => tkeBare(a) === bare));
+  if (hit) return hit;
+  const w = tkeWords(name);
+  if (w.length < 2) return null;
+  const c = same.filter(x => {
+    const bw = tkeWords(x.name), sm = w.length <= bw.length ? w : bw, bg = sm === w ? bw : w;
+    return sm.length >= 2 && sm.every(t => bg.includes(t));
+  });
+  return c.length === 1 ? c[0] : null;
+}
+function tkePack(x) { return x.pack ? `${stkQty(x.pack)} ${x.pack_unit || x.unit || ""}`.trim() : ""; }
+/** Метка под названием: связано со стоком / не в стоке (+ кнопка) / в стоке в другой единице. Заготовки метку не показывают. */
+function tkeLabel(row) {
+  const adm = S.tkAdm, lb = row.querySelector(".tke-sm");
+  if (!adm || !adm.stock_items) { lb.hidden = true; return; }
+  const name = row.querySelector(".tke-n").value.trim(), unit = row.querySelector(".tke-u").value;
+  if (!name || (adm.pf || []).some(x => tkeKey(x) === tkeKey(name))) { lb.hidden = true; lb.innerHTML = ""; return; }
+  const i = S.tke.v.ing[Number(row.dataset.i)];
+  let x;
+  if (i && i.sm0 !== undefined && tkeKey(i.n0) === tkeKey(name) && tkeUb(i.u0) === tkeUb(unit)) x = i.sm0 ? adm.stock_items.find(y => y.name === i.sm0) || null : null;  // как посчитал сервер
+  else x = tkeFind(name, unit);
+  lb.hidden = false;
+  if (x) { const p = tkePack(x); lb.className = "tke-sm small tke-ok"; lb.innerHTML = `🛒 ${h(x.name)}${p ? ` · ${h(p)}` : ""}`; return; }
+  const other = adm.stock_items.find(y => [y.name].concat(y.alias || []).some(a => tkeBare(a) === tkeBare(name)));
+  lb.className = "tke-sm small muted";
+  lb.innerHTML = other ? `⚠ «${h(other.name)}» в стоке в другой единице (${h(other.unit)})`
+    : `не в стоке <button class="btn ghost sm" data-act="tkeStock" data-i="${row.dataset.i}">＋ В сток</button>`;
+}
+function tkeDdClose(row) {
+  const dd = row.querySelector(".tke-dd");
+  dd.hidden = true; dd.innerHTML = ""; row.querySelector(".tke-n").setAttribute("aria-expanded", "false");
+}
+/** Открыть список; filter — отфильтровать по набранному (при простом фокусе показываем всё). */
+function tkeDdOpen(row, filter) {
+  view.querySelectorAll(".tke-ing").forEach(r => { if (r !== row) tkeDdClose(r); });
+  const adm = S.tkAdm, dd = row.querySelector(".tke-dd"), inp = row.querySelector(".tke-n");
+  const q = filter ? norm(inp.value).trim() : "", has = t => !q || norm(t).includes(q);
+  const st = (adm.stock_items || []).filter(x => has(x.name) || (x.alias || []).some(has));
+  const pfs = adm.pf.filter(has), skip = new Set(adm.pf.concat((adm.stock_items || []).map(x => x.name)).map(tkeKey));
+  const oth = adm.suggest.names.filter(x => !skip.has(tkeKey(x)) && has(x)).slice(0, 40);
+  const opt = (k, v, sub) => `<div class="tke-o" role="option" data-k="${k}" data-v="${h(v)}"><span class="tke-ot">${h(v)}</span>${sub ? `<span class="tke-os">${h(sub)}</span>` : ""}</div>`;
+  const grp = (t, a) => a.length ? `<div class="tke-g">${t}</div>${a.join("")}` : "";
+  const html = grp("🛒 Из стока", st.map(x => opt("s", x.name, [tkePack(x), x.sup].filter(Boolean).join(" · "))))
+    + grp("🧪 Заготовки", pfs.map(x => opt("p", x))) + grp("Другое", oth.map(x => opt("o", x)));
+  if (!html) { tkeDdClose(row); return; }
+  dd.innerHTML = html; dd.hidden = false; dd.scrollTop = 0; inp.setAttribute("aria-expanded", "true");
+  if (!filter) setTimeout(() => { if (!dd.hidden) dd.scrollIntoView({ block: "nearest" }); }, 250);
+}
+function tkeDdKey(e, row) {
+  const dd = row.querySelector(".tke-dd");
+  if (e.key === "Escape") { if (!dd.hidden) { e.preventDefault(); tkeDdClose(row); } return; }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (dd.hidden) tkeDdOpen(row, false);
+    const os = [...dd.querySelectorAll(".tke-o")];
+    if (!os.length) return;
+    e.preventDefault();
+    let n = os.findIndex(o => o.classList.contains("on"));
+    os.forEach(o => o.classList.remove("on"));
+    n = e.key === "ArrowDown" ? (n + 1) % os.length : (n <= 0 ? os.length - 1 : n - 1);
+    os[n].classList.add("on"); os[n].scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (e.key === "Enter") {
+    const o = dd.querySelector(".tke-o.on");
+    if (o) { e.preventDefault(); tkePick(row, o); }
+    else if (!dd.hidden) tkeDdClose(row);
+  }
+}
+/** Выбор: название ровно как в списке; из стока ещё и единица (л → мл, кг → г), если в строке она не задана. */
+function tkePick(row, o) {
+  const inp = row.querySelector(".tke-n"), un = row.querySelector(".tke-u"), am = row.querySelector(".tke-a");
+  inp.value = o.dataset.v;
+  if (o.dataset.k === "s") {
+    const x = S.tkAdm.stock_items.find(y => y.name === o.dataset.v), u = x ? String(x.unit || "").toLowerCase().replace(/\.$/, "").trim() : "";
+    if (u && (!un.value.trim() || (am.value.trim() === "" && un.value.trim() === "мл"))) un.value = u === "л" ? "мл" : u === "кг" ? "г" : x.unit;
+  }
+  row.querySelector(".tke-pf").hidden = !S.tkAdm.pf.some(p => tkeKey(p) === tkeKey(inp.value));
+  tkeDdClose(row); tkeLabel(row);
+  am.focus();
+}
+document.addEventListener("pointerdown", e => {  // тап по пункту: не отдаём фокус полю, чтобы список не закрылся раньше выбора
+  if (e.target.closest && e.target.closest(".tke-dd") && e.pointerType === "mouse") e.preventDefault();
+});
+document.addEventListener("click", e => {
+  const o = e.target.closest && e.target.closest(".tke-o");
+  if (o && S.tke) { e.preventDefault(); tkePick(o.closest(".tke-ing"), o); return; }
+  if (S.tke && !(e.target.closest && e.target.closest(".tke-l1"))) view.querySelectorAll(".tke-ing").forEach(tkeDdClose);
+});
+// --- «＋ В сток»: покупная позиция прямо из строки ингредиента ---
+ACT.tkeStock = async (ds, el) => {
+  const row = view.querySelector(`.tke-ing[data-i="${ds.i}"]`), box = row && row.querySelector(".tke-add");
+  if (!box) return;
+  if (!box.hidden) { box.hidden = true; return; }
+  el.disabled = true;
+  let d;
+  try { d = await api("admin_stock"); } catch (e) { toast(e.message); el.disabled = false; return; }
+  el.disabled = false;
+  S.stkEdit = d;
+  const secs = d.sections, buyIdx = secs.map((x, k) => /покупн/i.test(x.name) ? k : -1).filter(k => k >= 0).pop();
+  const def = buyIdx === undefined ? 0 : buyIdx;
+  const u0 = String(row.querySelector(".tke-u").value || "").toLowerCase().replace(/\.$/, "").trim();
+  const unit = u0 === "мл" ? "л" : u0 === "г" || u0 === "гр" ? "кг" : row.querySelector(".tke-u").value.trim();
+  const sups = [...new Set(d.suppliers.concat(S.tkAdm.stock_items.map(x => x.sup).filter(Boolean)))];
+  box.innerHTML = `<div class="tke-ah">Новая покупная позиция в стоке</div>
+    <div class="tke-ag"><div><label class="l">Единица</label><input class="f ta-u" maxlength="20" autocomplete="off" value="${h(unit)}"></div>
+      <div><label class="l">Нужно на остатке</label><input class="f ta-n num" inputmode="decimal" autocomplete="off" value="0"></div>
+      <div><label class="l">Фасовка</label><input class="f ta-p num" inputmode="decimal" autocomplete="off" placeholder="0,7"></div>
+      <div><label class="l">Поставщик</label><input class="f ta-s" list="tkeSups${ds.i}" maxlength="80" autocomplete="off"><datalist id="tkeSups${ds.i}">${sups.map(x => `<option value="${h(x)}">`).join("")}</datalist></div></div>
+    <label class="l">Раздел</label><select class="f ta-r">${secs.map((x, k) => `<option value="${x.row ?? ""}" ${k === def ? "selected" : ""}>${h(x.name || "Без раздела")}</option>`).join("")}</select>
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn sm" data-act="tkeStockOk" data-i="${ds.i}">Добавить в сток</button><button class="btn ghost sm" data-act="tkeStock" data-i="${ds.i}">Отмена</button></div>`;
+  box.hidden = false;
+  box.querySelector(".ta-p").focus();
+};
+ACT.tkeStockOk = async (ds, el) => {
+  const row = view.querySelector(`.tke-ing[data-i="${ds.i}"]`), box = row && row.querySelector(".tke-add");
+  if (!box) return;
+  const name = row.querySelector(".tke-n").value.trim(), g = c => box.querySelector(c).value.trim();
+  if (!name) return toast("Впиши название ингредиента");
+  const unit = g(".ta-u"), pack = g(".ta-p");
+  el.disabled = true;
+  try {
+    const r = await api("admin_stock_save", { op: "add_item", section_row: g(".ta-r") === "" ? null : Number(g(".ta-r")), name, unit, need: g(".ta-n") || "0",
+      sup: g(".ta-s"), pack, pack_unit: unit });
+    S.stkEdit = r; S.stock = null; S.orders = null;
+    const x = { name, unit, pack: pack ? tkeNum(pack) : null, pack_unit: pack ? unit : "", sup: g(".ta-s"), alias: [] };
+    S.tkAdm.stock_items.push(x);
+    S.tke.v.ing.forEach(i => { i.sm0 = undefined; });  // расчёт сервера устарел — дальше считаем на месте
+    box.hidden = true; box.innerHTML = "";
+    view.querySelectorAll(".tke-ing").forEach(tkeLabel);
+    toast("Добавлено в сток");
+  } catch (e) { toast(e.message); el.disabled = false; }
+};
 ACT.tkeAdd = () => {
   tkeRead(); S.tke.v.ing.push(tkeBlank()); renderTkForm();
   const rows = view.querySelectorAll(".tke-ing"), n = rows[rows.length - 1].querySelector(".tke-n");

@@ -508,6 +508,20 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
 .tke-ing:first-of-type { border-top: 0; }
 .tke-l1 { display: grid; grid-template-columns: minmax(0, 1fr) 74px 70px; gap: 6px; }
 .tke-l2 { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.tke-l1 { position: relative; }
+.tke-dd { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 30; max-height: 260px; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+.tke-g { position: sticky; top: 0; padding: 6px 12px; font-size: 12px; font-weight: 600; color: var(--head); background: var(--card); border-bottom: 1px solid var(--line); }
+.tke-o { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 10px 12px; min-height: 40px; cursor: pointer; }
+.tke-o.on, .tke-o:hover { background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.tke-ot { min-width: 0; overflow-wrap: anywhere; }
+.tke-os { flex: none; font-size: 12px; color: var(--hint); text-align: right; }
+.tke-sm { margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tke-sm[hidden], .tke-add[hidden], .tke-dd[hidden] { display: none; }
+.tke-ok { color: var(--text); }
+.tke-add { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
+.tke-ah { font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+.tke-ag { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .tke-l1 input, .tke-l2 input.tke-b { min-width: 0; }
 .tke-l2 .tke-b { flex: 1 1 0; }
 .tke-pf { flex: none; }
