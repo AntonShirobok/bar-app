@@ -1853,11 +1853,16 @@ function renderAdminMoney() {
   view.innerHTML = `<div class="card" style="padding:0"><div class="list" style="margin:0">
     ${mod("tips") ? `<div class="item tap chev" data-act="aOpen" data-s="tips"><div class="t">Неделя: к выдаче по всем</div></div>` : ""}
     ${mod("salary") ? `<div class="item tap chev" data-act="aOpen" data-s="salary"><div class="t">Зарплата всех за месяц</div></div>` : ""}
-    ${mod("waiters") ? `<div class="item tap chev" data-act="aRates"><div class="t">Ставка за час по ролям</div></div>` : ""}</div></div>
+    ${LS.get("payOk") === true ? `<div class="item tap chev" data-act="aPay"><div class="t">Ставки и чаевые</div><div class="s">ставки, «Взял», выручка, процент</div></div>` : ""}
+    ${mod("waiters") && LS.get("payOk") !== true ? `<div class="item tap chev" data-act="aRates"><div class="t">Ставка за час по ролям</div></div>` : ""}</div></div>
     ${mod("tips") ? `<div class="card"><label class="l" style="margin-top:0">Нетмонет</label>
     <select class="f" id="aNmWeek">${nmOptions(LS.get("nmWeeks")) || `<option value="">Эта неделя · «${h(a.week.tab)}»</option><option disabled>загружаю прошлые недели…</option>`}</select>
     <div class="row" style="margin-top:8px"><input class="f num" id="aNm" type="number" inputmode="decimal" placeholder="9080"><button class="btn sm" data-act="aNm">Записать</button></div>
     <div class="muted small" style="margin-top:8px">Можно за эту неделю или за прошлые, пока их лист не занят новой неделей. Лист для этой недели выбирается сам; исправить — в «Данных».</div></div>` : ""}`;
+  if (mod("tips") && LS.get("payOk") === null) {  // «Ставки и чаевые» есть не у всех заведений: узнаём один раз (у Bus деньги правятся в таблице)
+    api("admin_pay").then(r => { S.pay = { seg: "people", d: r, at: Date.now() }; LS.set("payOk", true); if (view.dataset.s === "renderAdminMoney") renderAdminMoney(); })
+      .catch(e => { if (e.status) { LS.set("payOk", false); if (view.dataset.s === "renderAdminMoney" && mod("waiters")) renderAdminMoney(); } });
+  }
   if (mod("tips")) api("admin_netmonet_weeks").then(r => {  // прошлые недели и что уже вписано; запоминаем — в следующий раз список сразу полный
     LS.set("nmWeeks", r.weeks);
     const sel = $("#aNmWeek");
@@ -2037,6 +2042,158 @@ ACT.aRatesSave = async (ds, el) => {
     toast("Ставки сохранены"); back();
   } catch (e) { toast(e.message); el.disabled = false; }
 };
+
+// ---------- админка: «Ставки и чаевые» (деньги без правки таблицы) ----------
+// Всё считает и пишет в таблицу скрипт (admin_pay / admin_pay_save). Сохранение — по уходу из поля (blur) или Enter,
+// ответ приходит со свежими цифрами и подставляется на месте, чтобы не сбивать фокус.
+const PAY_SEGS = [["people", "Люди"], ["week", "Неделя"], ["month", "Месяц"], ["rule", "Правило"]];
+let payQ = Promise.resolve();
+const payIn = v => v === null || v === undefined || v === "" || Number(v) === 0 ? "" : String(Math.round(v * 100) / 100).replace(".", ",");
+const payDm = iso => `${+iso.slice(8, 10)}.${iso.slice(5, 7)}`;
+ACT.aPay = () => { S.pay = S.pay || { seg: "people" }; push(renderPay); };
+async function renderPay() {
+  setHead("Ставки и чаевые", "деньги");
+  S.pay = S.pay || { seg: "people" };
+  const stale = !S.pay.d || Date.now() - (S.pay.at || 0) > 15000;
+  if (S.pay.d) drawPay(); else loading();
+  if (!stale) return;
+  try { S.pay.d = await api("admin_pay"); S.pay.at = Date.now(); } catch (e) { return view.dataset.s === "renderPay" && !S.pay.d ? fail(e) : toast(e.message); }
+  if (view.dataset.s === "renderPay") drawPay();
+}
+function drawPay() {
+  const p = S.pay, d = p.d;
+  view.innerHTML = `<div class="seg">${PAY_SEGS.map(([k, t]) => `<button data-act="paySeg" data-s="${k}" class="${p.seg === k ? "on" : ""}">${t}</button>`).join("")}</div>${payBody(d, p.seg)}`;
+  payWire();
+}
+ACT.paySeg = ds => { S.pay.seg = ds.s; drawPay(); };
+function payBody(d, seg) {
+  if (seg === "people") return `<div class="card" style="padding:0"><div class="list" style="margin:0">${d.roles.map(x => `<div class="item"><div class="grow"><div class="t">${h(x.role)}</div>
+      <div class="s">ставка и коэффициент роли</div></div>
+      <input class="f num pay-in" inputmode="decimal" placeholder="0" aria-label="Ставка роли ${h(x.role)}" data-prole="${h(x.role)}" data-f="rate" data-was="${payIn(x.rate_set ? x.rate : 0)}" value="${payIn(x.rate_set ? x.rate : 0)}"><span class="muted small">₽/ч</span>
+      <input class="f num pay-in sm" inputmode="decimal" placeholder="1" aria-label="Коэффициент роли ${h(x.role)}" data-prole="${h(x.role)}" data-f="coef" data-was="${payIn(x.coef_set ? x.coef : 0)}" value="${payIn(x.coef_set ? x.coef : 0)}"><span class="muted small">коэф.</span></div>`).join("")}</div></div>
+    <div class="muted small" style="margin:0 4px 10px">Коэффициент — вес человека при делении чаевых: часы × коэффициент. Личное значение сильнее роли, роль — сильнее таблицы.</div>
+    <div class="card" style="padding:0"><div class="list" style="margin:0" id="payPeople">${payPeopleHtml(d)}</div></div>`;
+  if (seg === "week") return payWeekHtml(d);
+  if (seg === "month") return payMonthHtml(d);
+  return `<div class="card"><label class="l" for="payPct" style="margin-top:0">Процент от выручки</label>
+    <div class="row" style="gap:8px"><input class="f num" id="payPct" inputmode="decimal" placeholder="3" value="${payIn(d.month.percent)}" style="max-width:120px"><span class="muted">%</span></div>
+    <div class="muted small" style="margin-top:8px" id="payPctInfo">${payPctInfo(d)}</div></div>
+    <div class="muted small" style="margin:0 4px">Процент от выручки месяца делится между всеми по доле часов. Выручку и вычет инвентаризации — на вкладке «Месяц».</div>`;
+}
+function payPctInfo(d) { return d.month.has ? `Сейчас ${hrs(d.month.percent)}% от выручки ${money(d.month.revenue)} = <b>${money(d.month.percent_sum)}</b> на всех.` : "В таблице нет листа «ТабельБот» — выручки пока нет."; }
+function payPeopleHtml(d) {
+  if (!d.people.length) return `<div class="item"><div class="muted">В таблице чаевых нет людей — впиши их на листе «1 неделя».</div></div>`;
+  return d.people.map(p => {
+    const own = p.rate_src === "own" || p.coef_src === "own", sheet = p.rate_src === "sheet" && p.coef_src === "sheet";
+    return `<div class="item tap chev" data-act="payPerson" data-n="${h(p.name)}"><div class="grow"><div class="t">${h(p.name)}</div>
+      <div class="s num">${money(p.rate)}/ч · коэф. ${hrs(p.coef)}${p.role ? " · " + h(p.role) : ""}${p.user_id ? "" : " · без аккаунта"}</div></div>
+      ${own ? '<span class="tag">личное</span>' : sheet ? '<span class="tag warn">в таблице</span>' : ""}</div>`;
+  }).join("");
+}
+function payWeekHtml(d) {
+  const w = d.week;
+  return `<div class="card"><div class="muted small">Неделя ${payDm(w.monday)}–${payDm(addDaysIso(w.monday, 6))} · «${h(w.tab)}»</div>
+      <div class="big num" id="payWTotal">${money(w.total)}</div><div class="muted small">итог недели (чаевые бар + зал + другое + Нетмонет) · ${hrs(w.hours)} ч</div></div>
+    <div class="card" style="padding:0"><div class="list" style="margin:0">${d.people.map(p => `<div class="item"><div class="grow"><div class="t">${h(p.name)}</div>
+        <div class="s num">${hrs(p.hours_week)} ч · коэф. ${hrs(p.coef)}</div></div>
+        <div class="right"><div class="muted small">взял</div><input class="f num pay-in" inputmode="decimal" placeholder="0" aria-label="Взял: ${h(p.name)}" data-took="${h(p.name)}" data-was="${payIn(p.took_week)}" value="${payIn(p.took_week)}"></div>
+        <div class="right" style="min-width:84px"><div class="muted small">к выдаче</div><b class="num" data-wpay="${h(p.name)}">${p.pay_week === null ? "—" : money(p.pay_week)}</b></div></div>`).join("")}</div></div>
+    <div class="muted small" style="margin:0 4px">«Взял» — сколько человек уже забрал из чаевых этой недели; к выдаче = его доля минус взятое.</div>`;
+}
+function payMonthHtml(d) {
+  const m = d.month;
+  if (!m.has) return `<div class="card muted">В таблице чаевых нет листа «ТабельБот».</div>`;
+  return `<div class="card"><div class="muted small" style="margin-bottom:6px">${h(m.title)}</div><div class="grid2">
+      <div><label class="l" for="payRev" style="margin-top:0">Выручка, ₽</label><input class="f num" id="payRev" inputmode="decimal" placeholder="0" data-mf="revenue" data-was="${payIn(m.revenue)}" value="${payIn(m.revenue)}"></div>
+      <div><label class="l" for="payDed" style="margin-top:0">Вычет инвентаризации, ₽</label><input class="f num" id="payDed" inputmode="decimal" placeholder="0" data-mf="deduct" data-was="${payIn(m.deduct)}" value="${payIn(m.deduct)}"></div></div></div>
+    <div id="payMTbl">${payMonthTbl(d)}</div>`;
+}
+function payMonthTbl(d) {
+  const m = d.month;
+  return `<div class="card" style="padding:0"><div class="list" style="margin:0">${d.people.map(p => `<div class="item"><div class="grow"><div class="t">${h(p.name)}</div>
+      <div class="s num">${hrs(p.hours_month)} ч × ${money(p.rate)} = ${money(p.rate_sum)}<br>процент +${money(p.pct_month)} · вычет −${money(p.deduct_month)}</div></div>
+      <b class="num">${money(p.total_month)}</b></div>`).join("")}
+      <div class="item"><div class="grow"><div class="t">Всего</div><div class="s num">${hrs(m.hours)} ч · процент ${hrs(m.percent)}% = ${money(m.percent_sum)}</div></div><b class="num">${money(m.total)}</b></div></div></div>`;
+}
+/** Подставить свежие цифры на месте. Поле, в котором сейчас пишут, не трогаем (force — всё сбросить к данным сервера). */
+function payRefresh(force) {
+  if (view.dataset.s !== "renderPay" || !S.pay.d) return;
+  const d = S.pay.d, seg = S.pay.seg, setIn = (el, v) => { if (force || document.activeElement !== el) { el.value = v; el.dataset.was = v; } };
+  if (seg === "people") {
+    const box = $("#payPeople"); if (box) box.innerHTML = payPeopleHtml(d);
+    view.querySelectorAll("input[data-prole]").forEach(el => { const x = d.roles.find(r => r.role === el.dataset.prole); if (x) setIn(el, el.dataset.f === "rate" ? payIn(x.rate_set ? x.rate : 0) : payIn(x.coef_set ? x.coef : 0)); });
+  } else if (seg === "week") {
+    const t = $("#payWTotal"); if (t) t.textContent = money(d.week.total);
+    view.querySelectorAll("[data-wpay]").forEach(el => { const p = d.people.find(x => x.name === el.dataset.wpay); if (p) el.textContent = p.pay_week === null ? "—" : money(p.pay_week); });
+    view.querySelectorAll("input[data-took]").forEach(el => { const p = d.people.find(x => x.name === el.dataset.took); if (p) setIn(el, payIn(p.took_week)); });
+  } else if (seg === "month") {
+    const t = $("#payMTbl"); if (t) t.innerHTML = payMonthTbl(d);
+    view.querySelectorAll("input[data-mf]").forEach(el => setIn(el, payIn(d.month[el.dataset.mf])));
+  } else {
+    const el = $("#payPct"); if (el) setIn(el, payIn(d.month.percent));
+    const i = $("#payPctInfo"); if (i) i.innerHTML = payPctInfo(d);
+  }
+}
+/** Записать правку; запросы идут по очереди, чтобы ответы не обгоняли друг друга. */
+function paySave(body, msg) {
+  const run = async () => {
+    try { S.pay.d = await api("admin_pay_save", body); S.pay.at = Date.now(); toast(msg || "Сохранено"); payRefresh(); return true; }
+    catch (e) { toast(e.message); payRefresh(true); return false; }
+  };
+  payQ = payQ.then(run, run);
+  return payQ;
+}
+/** Поля сохраняются, когда из них ушли (change) или нажали Enter. */
+function payWire() {
+  const onChange = (sel, make) => view.querySelectorAll(sel).forEach(el => {
+    el.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); el.blur(); } });
+    el.addEventListener("change", () => {
+      const v = el.value.trim();
+      if (v === (el.dataset.was || "")) return;
+      el.dataset.was = v;
+      make(el, v);
+    });
+  });
+  onChange("input[data-prole]", (el, v) => {
+    if (el.dataset.f === "rate" && v === "") return payRefresh(true);  // ставку роли очистить нельзя — вернём прежнюю
+    paySave({ op: "role", role: el.dataset.prole, [el.dataset.f]: v });
+  });
+  onChange("input[data-took]", (el, v) => paySave({ op: "took", name: el.dataset.took, amount: v }, "Взял записан"));
+  onChange("input[data-mf]", (el, v) => paySave({ op: "month", [el.dataset.mf]: v }, el.dataset.mf === "revenue" ? "Выручка записана" : "Вычет записан"));
+  onChange("#payPct", (el, v) => v === "" ? payRefresh(true) : paySave({ op: "percent", value: v + "%" }, "Процент сохранён"));
+}
+ACT.payPerson = ds => { S.payPerson = ds.n; push(renderPayPerson); };
+function renderPayPerson() {
+  const p = S.pay.d.people.find(x => x.name === S.payPerson);
+  if (!p) return back();
+  setHead(p.name, "ставка и коэффициент");
+  const byRole = p.role_rate !== null || p.role_coef !== null;
+  const hint = byRole ? `по роли «${h(p.role)}»: ${p.role_rate !== null ? money(p.role_rate) + "/ч" : "ставка не задана"} · ${p.role_coef !== null ? hrs(p.role_coef) : "1"}`
+    : p.role ? `у роли «${h(p.role)}» ставка и коэффициент не заданы — сейчас берутся из таблицы` : "Роли нет — сейчас ставка и коэффициент берутся из таблицы";
+  view.innerHTML = `<div class="card">
+    <label class="l" for="ppRate" style="margin-top:0">Ставка, ₽/ч</label>
+    <input class="f num" id="ppRate" inputmode="decimal" placeholder="${p.role_rate !== null ? payIn(p.role_rate) : payIn(p.rate) || "0"}" value="${p.rate_src === "own" ? payIn(p.rate) : ""}">
+    <label class="l" for="ppCoef">Коэффициент</label>
+    <input class="f num" id="ppCoef" inputmode="decimal" placeholder="${p.role_coef !== null ? payIn(p.role_coef) : payIn(p.coef) || "1"}" value="${p.coef_src === "own" ? payIn(p.coef) : ""}">
+    <div class="muted small" style="margin-top:8px">${hint}</div>
+    <div class="muted small" style="margin-top:4px">Пусто — как у роли. ${p.user_id ? "" : "Человек не связан с аккаунтом — значения хранятся по имени в таблице. "}Связать можно в карточке человека («имя в таблице чаевых»).</div>
+    <button class="btn" data-act="ppSave">Сохранить</button>
+    ${p.rate_src === "own" || p.coef_src === "own" ? `<button class="btn ghost" data-act="ppReset">Как у роли</button>` : ""}</div>`;
+}
+async function ppCall(body, el) {
+  el.disabled = true;
+  const ok = await paySave(body, "Сохранено");
+  if (ok) back(); else el.disabled = false;
+}
+ACT.ppSave = (ds, el) => {
+  const p = S.pay.d.people.find(x => x.name === S.payPerson), body = { op: "person", name: S.payPerson };
+  const r = $("#ppRate").value.trim(), c = $("#ppCoef").value.trim();
+  if (r !== (p.rate_src === "own" ? payIn(p.rate) : "")) body.rate = r;
+  if (c !== (p.coef_src === "own" ? payIn(p.coef) : "")) body.coef = c;
+  if (body.rate === undefined && body.coef === undefined) return back();
+  ppCall(body, el);
+};
+ACT.ppReset = (ds, el) => ppCall({ op: "person", name: S.payPerson, rate: "", coef: "" }, el);
 
 /** Очистка листов недель по кнопке: что выбрано — копируется в «Архив недель» и стирается. */
 ACT.aClear = () => push(renderWeeksClear);

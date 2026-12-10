@@ -510,3 +510,7 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
 .tke-chk input { width: 18px; height: 18px; margin: 0; }
 .tke-ctl { flex: none; display: inline-flex; gap: 4px; }
 .tke-ctl .btn.sm { padding: 6px 9px; min-width: 32px; }
+
+/* Ставки и чаевые (Админ → Деньги) */
+.item input.f.pay-in { width: 84px; flex: none; text-align: right; padding: 8px 10px; }
+.item input.f.pay-in.sm { width: 60px; }
