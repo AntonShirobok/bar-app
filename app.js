@@ -318,7 +318,7 @@ function drawHome(d) {
   const qa = [];
   if (d.waiter) qa.push(`<div class="card tapcard qa" data-act="wDay"><span class="qa-ic">💵</span><b>Чаевые за смену</b><small class="muted">и время, если не как в графике</small></div>`);
   if (S.me.can_hours && mod("hours")) qa.push(`<div class="card tapcard qa" data-act="hoursForm"><span class="qa-ic">🕒</span><b>Записать часы</b><small class="muted">за смену</small></div>`);
-  if (d.stock_to_make !== undefined && mod("stock") && S.me.role === "бармен") qa.push(`<div class="card tapcard qa" data-act="openStock"><span class="qa-ic">🧪</span><b>Заготовки</b>
+  if (d.stock_to_make !== undefined && mod("stock") && S.me.role === "бармен") qa.push(`<div class="card tapcard qa" data-act="openStock"><span class="qa-ic">📦</span><b>Сток</b>
     <small style="color:${d.stock_to_make ? "var(--warn)" : "var(--ok)"}">${d.stock_to_make ? `нужно ${d.stock_to_make} поз.` : "всё есть"}</small></div>`);
   if (qa.length) html += `<div class="qa-grid ${qa.length === 1 ? "one" : ""}">${qa.join("")}</div>`;
   toL();
@@ -943,13 +943,16 @@ function tkeDdKey(e, row) {
     else if (!dd.hidden) tkeDdClose(row);
   }
 }
-/** Выбор: название ровно как в списке; из стока ещё и единица (л → мл, кг → г), если в строке она не задана. */
+/** Выбор: название ровно как в списке; из стока ещё и единица (л → мл, кг → г, остальное как в стоке) — всегда, без пересчёта количества. */
 function tkePick(row, o) {
   const inp = row.querySelector(".tke-n"), un = row.querySelector(".tke-u"), am = row.querySelector(".tke-a");
   inp.value = o.dataset.v;
   if (o.dataset.k === "s") {
     const x = S.tkAdm.stock_items.find(y => y.name === o.dataset.v), u = x ? String(x.unit || "").toLowerCase().replace(/\.$/, "").trim() : "";
-    if (u && (!un.value.trim() || (am.value.trim() === "" && un.value.trim() === "мл"))) un.value = u === "л" ? "мл" : u === "кг" ? "г" : x.unit;
+    if (u) {
+      const nu = u === "л" ? "мл" : u === "кг" ? "г" : String(x.unit).trim();
+      if (un.value.trim() !== nu) { un.value = nu; un.classList.remove("flash"); void un.offsetWidth; un.classList.add("flash"); setTimeout(() => un.classList.remove("flash"), 1100); }
+    }
   }
   row.querySelector(".tke-pf").hidden = !S.tkAdm.pf.some(p => tkeKey(p) === tkeKey(inp.value));
   tkeDdClose(row); tkeLabel(row);
@@ -1071,11 +1074,12 @@ function stkParse(s) {
 }
 function stkState() { return S.stk || (S.stk = { q: new Map(), t: null, busy: false, stat: "", mode: "make", made: 0 }); }
 function stkStat(t) { const st = stkState(); if (t !== undefined) st.stat = t; const el = $("#stkStat"); if (el) el.textContent = st.stat || ""; }
+const stkCnt = m => ((S.stock && S.stock.items) || []).filter(i => m === "make" ? i.link && i.make > 0 : !i.link && ((i.buy && i.buy.order > 0) || i.make > 0)).length;
 const stkMake = i => Math.max(0, (i.need || 0) - (i.have || 0));
 function stkItem(row) { return ((S.stock && S.stock.items) || []).find(x => x.row === row); }
 
 async function renderStock() {
-  setHead("Заготовки", "Сток ПФ");
+  setHead("Сток", "остатки, заказ");
   loading();
   let d;
   try { [d] = await Promise.all([api("stock"), loadTK()]); } catch (e) { return fail(e); }
@@ -1087,14 +1091,15 @@ function drawStock() {
   const d = S.stock, st = stkState(), edit = !!d.editable_have;
   if (!edit && st.mode === "inv") st.mode = "make";
   d.items.forEach(i => { i.make = stkMake(i); });
-  const need = d.items.filter(i => i.make > 0).length;
   const seg = (m, t) => `<button data-act="stockMode" data-a="${m}" class="${st.mode === m ? "on" : ""}">${t}</button>`;
-  let html = `${S.me.is_owner ? `<div class="row" style="gap:8px;margin:0 0 10px"><button class="btn ghost" data-act="open" data-s="orders" style="flex:1">🧾 Заказ поставщикам</button>
+  let html = `${S.me.is_owner ? `<div class="row" style="gap:8px;margin:0 0 10px"><button class="btn ghost" data-act="open" data-s="orders" style="flex:1">🧾 Собрать заказ поставщикам</button>
       ${edit ? '<button class="btn ghost" data-act="stockEdit" style="flex:1">✎ Править список</button>' : ""}</div>` : ""}
-    <div class="seg">${seg("make", `Нужно сделать · ${need}`)}${seg("all", "Весь сток")}${edit ? seg("inv", "Инвентаризация") : ""}</div>
+    <div class="seg four">${seg("make", `Сделать · ${stkCnt("make")}`)}${seg("buy", `Заказать · ${stkCnt("buy")}`)}${edit ? seg("inv", "Инвентаризация") : ""}${seg("all", "Весь сток")}</div>
     ${edit ? '<div class="muted small" id="stkStat" style="margin:0 4px 8px;min-height:1.2em"></div>' : ""}`;
-  const items = st.mode === "make" ? d.items.filter(i => i.make > 0 || st.q.has(i.row) || st.made === i.row) : d.items;
-  if (!items.length) { view.innerHTML = html + `<div class="card">${empty("✅", "Всё есть, ничего делать не нужно")}</div>`; stkStat(); return; }
+  const items = st.mode === "make" ? d.items.filter(i => i.link && (i.make > 0 || st.q.has(i.row) || st.made === i.row))
+    : st.mode === "buy" ? d.items.filter(i => !i.link && ((i.buy && i.buy.order > 0) || i.make > 0 || st.q.has(i.row)))
+    : d.items;
+  if (!items.length) { view.innerHTML = html + `<div class="card">${empty("✅", st.mode === "buy" ? "Заказывать нечего" : "Всё есть, ничего делать не нужно")}</div>`; stkStat(); return; }
   const groups = {};
   for (const i of items) (groups[i.section] = groups[i.section] || []).push(i);
   if (st.mode === "inv") html += '<div class="muted small" style="margin:0 4px 8px">Впиши, сколько есть сейчас. Enter — к следующей позиции. Пусто — не считал.</div>';
@@ -1142,7 +1147,7 @@ function buyBlock(i, st) {
 ACT.stockBuy = (ds, el, e) => { if (e) e.stopPropagation(); const st = stkState(), row = Number(ds.row); st.buy = st.buy === row ? 0 : row; drawStock(); };
 function stkRow(i, edit, st) {
   const un = h(i.unit), act = i.link ? ` data-act="stockOpen" data-n="${h(i.name)}"` : "";
-  const pick = i.link ? "" : ` · <span class="link" data-act="stockPick" data-n="${h(i.name)}">привязать ТК</span>`;
+  const pick = "";
   const title = `<div class="t">${i.link ? "🧪 " : ""}${h(i.name)}</div>`;
   if (!edit) {  // у Bus — как раньше, только чтение
     return `<div class="item ${i.link ? "tap chev" : ""}"${act}><div class="grow">${title}
@@ -1162,13 +1167,13 @@ function stkRow(i, edit, st) {
       <button data-act="stockStep" data-row="${i.row}" data-d="1" aria-label="Больше">+</button></div>
     <div style="flex-basis:100%;display:flex;align-items:center;gap:8px">
       <span class="stk-make" style="flex:1">${stkMakeHtml(i)}</span>
-      <button class="btn sm ghost" data-act="stockMade" data-row="${i.row}">Сделал…</button></div>
+      ${i.link ? `<button class="btn sm ghost" data-act="stockMade" data-row="${i.row}">Сделал…</button>` : ""}</div>
     ${buy ? `<div style="flex-basis:100%">${buy}</div>` : ""}
     ${st.made === i.row ? `<div style="flex-basis:100%;display:flex;gap:8px;align-items:center">
       <input class="f" id="stkMadeIn" style="width:96px" inputmode="decimal" autocomplete="off" placeholder="сколько" value="${stkQty(i.make > 0 ? i.make : "")}"><span class="muted small">${un}</span>
       <button class="btn sm" data-act="stockMadeGo" data-row="${i.row}">Записать</button></div>` : ""}</div>`;
 }
-const stkMakeHtml = i => i.make > 0 ? `Нужно сделать <b class="num">${stkQty(i.make)}</b> <span class="muted small">${h(i.unit)}</span>` : '<span class="tag ok">есть</span>';
+const stkMakeHtml = i => i.make > 0 ? `${i.link ? "Нужно сделать" : "Не хватает"} <b class="num">${stkQty(i.make)}</b> <span class="muted small">${h(i.unit)}</span>` : '<span class="tag ok">есть</span>';
 ACT.stockMode = ds => { const st = stkState(); st.mode = ds.a; st.made = 0; drawStock(); if (st.mode === "inv") { const f = view.querySelector("input.stk-have"); if (f) f.focus(); } };
 
 /** Поставить «есть» у позиции: на экране сразу, на сервер — пакетом через 600 мс. */
@@ -1181,7 +1186,7 @@ function stkSet(row, value) {
   const mk = view.querySelector(`.item[data-row="${row}"] .stk-make`);
   if (mk) mk.innerHTML = stkMakeHtml(i);
   view.querySelectorAll(`input.stk-have[data-row="${row}"]`).forEach(inp => { if (document.activeElement !== inp) inp.value = stkQty(value); });
-  const hdr = view.querySelector('.seg button[data-a="make"]'); if (hdr) hdr.textContent = `Нужно сделать · ${S.stock.items.filter(x => x.make > 0).length}`;
+  [["make", "Сделать"], ["buy", "Заказать"]].forEach(([m, t]) => { const hdr = view.querySelector(`.seg button[data-a="${m}"]`); if (hdr) hdr.textContent = `${t} · ${stkCnt(m)}`; });
   stkStat("Сохраняю…");
   clearTimeout(st.t); st.t = setTimeout(stkFlush, STK_WAIT);
 }
@@ -1297,13 +1302,17 @@ function renderStockForm() {
   const b = S.skf, v = b.v, it = b.kind === "item", f = it && b.row ? skFind(b.row) : null;
   setHead(it ? (b.row ? "Позиция" : "Новая позиция") : (b.row ? "Раздел" : "Новый раздел"), "список заготовок");
   const i = it && b.row ? (S.stock && S.stock.items || []).find(x => x.row === b.row || x.name === b.was) : null;
+  if (i) v.link = !!i.link;
+  const pf = it && (v.link || b.type === "pf");
   view.innerHTML = `<div class="card"><label class="l" for="skName">Название</label>
     <input class="f" id="skName" maxlength="120" autocomplete="off" placeholder="${it ? "Например, Сахарный сироп" : "Например, Настойки"}" value="${h(v.name)}">
-    ${it ? `<div class="grid2"><div><label class="l" for="skUnit">Единица</label><input class="f" id="skUnit" maxlength="20" list="skUnits" autocomplete="off" placeholder="л, кг, шт" value="${h(v.unit)}">
+    ${it ? `<label class="l" style="margin-top:12px">Что это</label>
+      <div class="seg" style="margin-bottom:0"><button data-act="skType" data-t="buy" class="${pf ? "" : "on"}">Покупное</button><button data-act="skType" data-t="pf" class="${pf ? "on" : ""}">Заготовка по техкарте</button></div>
+      <div class="grid2" style="margin-top:12px"><div><label class="l" for="skUnit">Единица</label><input class="f" id="skUnit" maxlength="20" list="skUnits" autocomplete="off" placeholder="л, кг, шт" value="${h(v.unit)}">
         <datalist id="skUnits"><option>л</option><option>кг</option><option>шт</option><option>мл</option><option>гр</option><option>бут</option></datalist></div>
       <div><label class="l" for="skNeed">Нужно на остатке</label><input class="f" id="skNeed" inputmode="decimal" autocomplete="off" placeholder="2" value="${stkQty(v.need)}"></div></div>
       <div class="muted small" style="margin-top:6px">Сколько должно быть к закрытию. «Сколько сделать» таблица считает сама.</div>
-      ${v.link ? "" : `<label class="l" for="skAlias" style="margin-top:12px">Как называется в техкартах</label>
+      ${pf ? "" : `<label class="l" for="skAlias" style="margin-top:12px">Как называется в техкартах</label>
       <input class="f" id="skAlias" maxlength="200" autocomplete="off" placeholder="Jose Cuervo, Хосе Куэрво" value="${h(v.alias)}">
       <div class="muted small" style="margin-top:6px">Если в ТК заготовок это называется иначе (через запятую) — расход на заготовки сложится с «нужно на остатке».</div>
       ${S.stkEdit.buy_enabled ? `<label class="l" for="skSup" style="margin-top:12px">Поставщик</label>
@@ -1318,11 +1327,29 @@ function renderStockForm() {
     <div class="row" style="margin-top:12px;gap:8px"><button class="btn" data-act="skSave">Сохранить</button>
       ${f ? `<button class="btn ghost sm" data-act="skMoveForm" data-d="-1" ${f.n === 0 ? "disabled" : ""} aria-label="Выше">↑</button>
         <button class="btn ghost sm" data-act="skMoveForm" data-d="1" ${f.n === f.sc.items.length - 1 ? "disabled" : ""} aria-label="Ниже">↓</button>` : ""}</div>
-    ${it && b.row ? `<div class="item" style="padding:12px 0 0;border:0"><div class="grow"><div class="t">Техкарта</div><div class="s">${i && i.link ? "привязана" : "не привязана"}</div></div>
-      <button class="btn sm ghost" data-act="stockPick" data-n="${h(b.was)}">${i && i.link ? "Другая" : "Привязать"}</button></div>` : ""}
+    ${pf ? (b.row ? `<div class="item" style="padding:12px 0 0;border:0"><div class="grow"><div class="t">Техкарта</div><div class="s">${i && i.link ? "привязана" : "не привязана — выбери"}</div></div>
+      <button class="btn sm ghost" data-act="stockPick" data-n="${h(b.was)}">${i && i.link ? "Другая ТК" : "Выбрать ТК"}</button></div>`
+      : '<div class="muted small" style="margin-top:12px">Сначала сохрани позицию — потом откроешь её и выберешь техкарту.</div>') : ""}
     ${b.row && (it || b.empty) ? `<button class="btn danger" style="margin-top:10px" data-act="skDel">Удалить${it ? " позицию" : " раздел"}</button>` : ""}
     ${b.row && !it && !b.empty ? '<div class="muted small" style="margin-top:10px">Удалить можно только пустой раздел — сначала перенеси или удали позиции.</div>' : ""}</div>`;
 }
+/** Переключатель «Покупное / Заготовка»: поля не теряем; «Покупное» у привязанной позиции — снять привязку к ТК. */
+ACT.skType = async ds => {
+  const b = S.skf, v = b.v, g = id => ($("#" + id) ? $("#" + id).value : null);
+  const keep = (k, id, num) => { const x = g(id); if (x === null) return; if (num) { const n = stkParse(x); if (n !== undefined) v[k] = n; } else v[k] = x; };
+  keep("name", "skName"); keep("unit", "skUnit"); keep("need", "skNeed", 1); keep("alias", "skAlias");
+  keep("sup", "skSup"); keep("pack", "skPack", 1); keep("pack_unit", "skPackU"); keep("sup_title", "skSupT");
+  if (ds.t === "buy" && v.link) {
+    if (!(await confirmBox(`Убрать привязку «${b.was}» к техкарте? Позиция станет покупной.`))) return;
+    try {
+      await api("stock_link", { stock: b.was, recipe_id: null });
+      const i = S.stock && S.stock.items.find(x => x.name === b.was);
+      if (i) { i.link = null; i.link_saved = false; }
+      v.link = false; toast("Привязка убрана");
+    } catch (e) { return toast(e.message); }
+  }
+  b.type = ds.t; renderStockForm();
+};
 ACT.skSave = async (ds, el) => {
   const b = S.skf, g = id => ($("#" + id) ? $("#" + id).value : "");
   const name = g("skName").trim();
@@ -1332,7 +1359,7 @@ ACT.skSave = async (ds, el) => {
     const need = stkParse(g("skNeed"));
     if (need === undefined || need === null) return toast(need === null ? "Впиши, сколько нужно на остатке" : "Впиши число, например 0,5");
     const buy = {};
-    if (!b.v.link) {
+    if (!b.v.link && b.type !== "pf") {
       buy.alias = g("skAlias");
       if ($("#skSup")) {
         const pack = stkParse(g("skPack"));
@@ -1629,8 +1656,8 @@ function renderMore() {
   let html = "";
   if (S.me.can_bar) html += group("Бар", [
     mod("tk") && tile("tk", "🍸", "Тех. карты", "поиск, ПФ, батч"),
-    mod("stock") && tile("stock", "🧪", "Заготовки", "что сделать по стоку"),
     mod("guestshift") && tile("guest", "🎪", "Гостевая смена", "заказ и Excel")]);
+  if (S.me.can_bar) html += group("Сток", [mod("stock") && tile("stock", "📦", "Сток", "остатки, заказ")]);
   html += group("Моё", [
     S.me.can_hours && mod("hours") && tile("myhours", "🕒", "Мои часы", "смены по дням"),
     S.me.can_waiter && mod("waiters") && tile("waiter", "💵", "Смены и чаевые", "деньги за месяц"),

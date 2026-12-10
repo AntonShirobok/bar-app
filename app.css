@@ -606,3 +606,8 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
   :root[data-web] .setbl thead th, :root[data-web] .setbl td.secell { min-width: 54px; }
   :root[data-web] .setbl td.secell:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
 }
+
+/* сток: четыре сегмента в ряд; подсветка поля, которое поменялось само */
+.seg.four button { padding: 7px 2px; font-size: 13px; }
+@keyframes flashIn { 0%, 60% { background: var(--accent); color: var(--accent-text); } 100% { background: none; } }
+.tke-u.flash { animation: flashIn 1s ease-out; }
