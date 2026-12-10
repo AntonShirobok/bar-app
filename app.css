@@ -281,6 +281,10 @@ a.gl { color: var(--link); text-decoration: underline; text-decoration-style: do
 .acc-c { width: 8px; height: 8px; border-right: 2px solid var(--hint); border-bottom: 2px solid var(--hint); transform: rotate(45deg); margin: -4px 4px 0 6px; transition: transform .15s; flex: none; }
 .acc.open .acc-c { transform: rotate(-135deg); margin-top: 4px; }
 .acc-b { padding: 0 14px 6px; }
+/* форма блюда в «Админ → Меню → Кухня»: блоки раскрываются нативным details */
+details.acc > summary { list-style: none; cursor: pointer; }
+details.acc > summary::-webkit-details-marker { display: none; }
+details.acc[open] > summary .acc-c { transform: rotate(-135deg); margin-top: 4px; }
 
 /* переключатель */
 .switch { position: relative; display: inline-block; width: 44px; height: 26px; flex: none; }

@@ -1146,7 +1146,7 @@ function menuRow(i, kitchen, anyPhoto) {
       ${line ? `<div class="muted small">${line}</div>` : ""}
       ${i.composition ? `<div class="s ${kitchen ? "clamp" : ""}">${h(i.composition)}</div>` : ""}
       ${alTags(i)}
-      ${!kitchen && i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:6px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
+      ${i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:6px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
     </div></div>`;
 }
 ACT.menuSec = ds => {
@@ -1171,6 +1171,7 @@ function renderDish(k) {
   view.innerHTML = `${i.photo ? `<img class="hero-photo" src="${h(photoSrc(i.photo, 1000))}" alt="${h(i.name)}">` : ""}
     <div class="card"><div class="row between" style="align-items:flex-start"><h3>${h(i.name)}</h3>${i.price ? `<b class="num" style="font-size:18px">${money(i.price)}</b>` : ""}</div>
       ${i.description ? `<div style="margin-top:6px">${h(i.description)}</div>` : ""}
+      ${i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:8px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
       ${alTags(i)}${Object.keys(i.allergens_via || {}).length ? '<div class="muted small" style="margin-top:4px">' + Object.entries(i.allergens_via).map(([c, n]) => h(S.menu.titles[c]) + ' — из «' + h(n.join('», «')) + '»').join('; ') + '</div>' : ''}</div>
     <div class="card"><h2>Состав</h2><div>${i.composition ? linkify(i.composition, i.name) : "—"}</div>
       ${i.sauce ? `<h2 style="margin-top:12px">Соус</h2><div>${linkify(i.sauce, i.name)}</div>` : ""}</div>
@@ -1533,10 +1534,13 @@ async function renderAdminMenu() {
   try { S.amData = await api("admin_menu"); } catch (e) { return fail(e); }
   // правка меню бара — только у заведений с шаблонной таблицей; ответ-ошибка («правится в таблице») — остаётся одно скрытие
   try { S.amEdit = await api("admin_barmenu"); } catch (e) { S.amEdit = null; }
+  // правка меню кухни — так же, только у заведений с папкой; грузим, когда открыта вкладка «Кухня»
+  S.amKit = undefined;
+  if (S.am.mode === "kitchen") try { S.amKit = await api("admin_kitchen"); } catch (e) { S.amKit = null; }
   drawAdminMenu();
 }
 function drawAdminMenu() {
-  const d = S.amData, mode = S.am.mode, hid = d.hidden, list = d[mode], edit = mode === "bar" && !!S.amEdit;
+  const d = S.amData, mode = S.am.mode, hid = d.hidden, list = d[mode], edit = mode === "bar" ? !!S.amEdit : !!S.amKit;
   const groups = {};
   list.forEach(i => (groups[i.section] = groups[i.section] || []).push(i));
   let order = Object.keys(groups);
@@ -1546,7 +1550,7 @@ function drawAdminMenu() {
   view.innerHTML = `<div class="seg"><button data-act="amMode" data-m="bar" class="${mode === "bar" ? "on" : ""}">Бар</button>
       <button data-act="amMode" data-m="kitchen" class="${mode === "kitchen" ? "on" : ""}">Кухня</button></div>
     <div class="muted small" style="margin:0 4px 8px">Выключил — у всех пропадает из меню. В таблицах ничего не меняется, включить обратно можно здесь же.${hiddenCount ? ` Сейчас скрыто: <b>${hiddenCount}</b>.` : ""}</div>
-    ${edit ? barEditBlocks(d, hid, sw) : ""}
+    ${edit ? (mode === "bar" ? barEditBlocks(d, hid, sw) : kitEditBlocks(d, hid, sw)) : ""}
     ${edit ? "" : order.map(g => {
       const sk = mode + "|" + g, secOn = !hid.s[sk], open = S.am.open.has(sk), items = groups[g];
       const off = items.filter(i => hid.i[sk + "|" + i.name]).length;
@@ -1680,7 +1684,219 @@ ACT.bmMove = async (ds, el) => {
   if (ni && ni.name === b.was) b.row = ni.row;
   renderBarMenuForm();
 };
-ACT.amMode = ds => { S.am.mode = ds.m; drawAdminMenu(); };
+// ---------- админка: правка меню кухни ----------
+/** Блоки формы блюда: ключ, заголовок, поля (показываем только те, что есть в листе раздела). */
+const KI_BLOCKS = [["main", "Основное"], ["sauce", "Соусы и заготовки"], ["kbju", "КБЖУ и время"], ["al", "Аллергены"], ["staff", "Для персонала"], ["photo", "Фото"]];
+/** Меню кухни с правкой: разделы (листы таблицы) и блюда, нажатие на блюдо — форма. */
+function kitEditBlocks(d, hid, sw) {
+  const priceTxt = p => typeof p === "number" ? money(p) : String(p || "");
+  const blocks = S.amKit.sections.map(sc => {
+    const sk = "kitchen|" + sc.name, secOn = !hid.s[sk], open = S.am.open.has(sk);
+    const off = sc.items.filter(i => hid.i[sk + "|" + i.name]).length;
+    return `<div class="card acc ${open ? "open" : ""}"><div class="acc-h" style="cursor:default">
+        <button class="grow acc-t" data-act="amSec" data-k="${h(sk)}"><b style="${secOn ? "" : "opacity:.45"}">${h(sc.name)}</b>
+          <span class="muted small"> · ${sc.items.length - off}/${sc.items.length}</span><span class="acc-c"></span></button>
+        ${sc.items.length ? sw("s", sk, secOn, "Показывать раздел") : ""}</div>
+      ${open ? `<div class="acc-b">${sc.items.map(i => { const ik = sk + "|" + i.name, on = !hid.i[ik];
+        return `<div class="item" style="${secOn ? "" : "opacity:.45"}"><div class="grow" role="button" tabindex="0" style="cursor:pointer" data-act="kiItem" data-row="${i.row}" data-sheet="${h(sc.sheet)}">
+          <div class="t" style="${on ? "" : "text-decoration:line-through;color:var(--hint)"}">${h(i.name)}${i.show ? "" : ' <span class="tag">скрыто в таблице</span>'}</div>
+          ${i.price !== "" && i.price !== null ? `<div class="s num">${h(priceTxt(i.price))}</div>` : ""}</div>${sw("i", ik, on, "Показывать блюдо")}</div>`; }).join("")}
+        <div class="row" style="padding:10px 0 6px;gap:8px"><button class="btn sm ghost" data-act="kiItem" data-row="0" data-sheet="${h(sc.sheet)}">＋ Блюдо</button>
+          <button class="btn sm ghost" data-act="kiSec" data-sheet="${h(sc.sheet)}">Раздел…</button></div></div>` : ""}</div>`;
+  }).join("");
+  return blocks + `<button class="btn ghost" data-act="kiSec" data-sheet="">＋ Раздел</button>`;
+}
+const kiSc = () => S.amKit.sections.find(x => x.sheet === S.ki.sheet);
+function kiFind(sheet, row) {
+  const sc = S.amKit.sections.find(x => x.sheet === sheet), i = sc ? sc.items.findIndex(x => x.row === row) : -1;
+  return i >= 0 ? { sc, i, it: sc.items[i] } : null;
+}
+ACT.kiItem = ds => {
+  const row = Number(ds.row), sc = S.amKit.sections.find(x => x.sheet === ds.sheet), f = row ? kiFind(ds.sheet, row) : null;
+  if (!sc || (row && !f)) return toast("Меню изменилось — обнови экран");
+  const blank = { name: "", price: "", weight: "", desc: "", composition: "", sauces: Array(sc.sauce_n).fill(""), kcal: "", protein: "", fat: "", carbs: "", time: "",
+    allergens: {}, allergens_other: "", allergens_checked: false, taste: "", pairing: "", serving: "", cutlery: "", staff_notes: "", photo: "", photo_url: "", show: true, tk: "", tk_auto: "" };
+  S.ki = { kind: "item", sheet: ds.sheet, row, was: f ? f.it.name : "", v: f ? JSON.parse(JSON.stringify(f.it)) : blank, open: new Set(["main"]) };
+  push(renderKitchenForm);
+};
+ACT.kiSec = ds => {
+  const sc = ds.sheet ? S.amKit.sections.find(x => x.sheet === ds.sheet) : null;
+  if (ds.sheet && !sc) return toast("Меню изменилось — обнови экран");
+  S.ki = { kind: "section", sheet: ds.sheet, row: 0, was: sc ? sc.name : "", empty: sc ? !sc.items.length : true, v: { name: sc ? sc.name : "" }, open: new Set() };
+  push(renderKitchenForm);
+};
+function renderKitchenForm() {
+  const b = S.ki, v = b.v, it = b.kind === "item", sc = it ? kiSc() : null;
+  setHead(it ? (b.row ? "Блюдо" : "Новое блюдо") : (b.sheet ? "Раздел" : "Новый раздел"), "меню кухни");
+  if (it && !sc) { view.innerHTML = empty("😕", "Раздел пропал из таблицы — обнови экран"); return; }
+  const has = k => it && sc.fields.includes(k);
+  const fld = (k, label, ph, o = {}) => `<label class="l" for="ki_${k}">${label}</label>` + (o.area
+    ? `<textarea class="f" id="ki_${k}" rows="${o.rows || 2}" maxlength="${o.max || 500}" placeholder="${h(ph || "")}">${h(v[k] === undefined ? "" : v[k])}</textarea>`
+    : `<input class="f" id="ki_${k}" maxlength="${o.max || 120}" autocomplete="off" ${o.num ? 'inputmode="decimal"' : ""} placeholder="${h(ph || "")}" value="${h(v[k] === undefined || v[k] === null ? "" : v[k])}">`);
+  const det = (key, title, inner) => inner.trim() ? `<details class="card acc" data-blk="${key}" ${b.open.has(key) ? "open" : ""}><summary class="acc-h"><b class="grow">${title}</b><span class="acc-c"></span></summary>
+    <div class="acc-b" style="padding-bottom:12px">${inner}</div></details>` : "";
+  let html = "";
+  if (!it) {
+    html = `<div class="card"><label class="l" for="ki_name">Название раздела</label><input class="f" id="ki_name" maxlength="60" autocomplete="off" placeholder="Например, Горячее" value="${h(v.name)}">
+      <div class="muted small" style="margin-top:6px">Раздел — отдельный лист в таблице меню кухни; шапка колонок берётся с первого раздела.</div>
+      <div class="row" style="margin-top:12px;gap:8px"><button class="btn" data-act="kiSave">Сохранить</button></div>
+      ${b.sheet && b.empty ? `<button class="btn danger" style="margin-top:10px" data-act="kiDel">Удалить раздел</button>` : ""}
+      ${b.sheet && !b.empty ? '<div class="muted small" style="margin-top:10px">Удалить можно только пустой раздел — сначала перенеси или удали блюда.</div>' : ""}</div>`;
+    view.innerHTML = html;
+    return;
+  }
+  const kit = S.amKit, tkList = kit.tk_list || [];
+  const tkField = () => {
+    if (!tkList.length && !v.tk) return "";
+    const bySheet = {};
+    tkList.forEach(x => (bySheet[x.sheet] = bySheet[x.sheet] || []).push(x));
+    const known = tkList.some(x => x.name === v.tk);
+    const opts = `<option value="">${v.tk_auto ? "Не выбрана (подберётся сама)" : "Не выбрана"}</option>`
+      + (v.tk && !known ? `<option value="${h(v.tk)}" selected>${h(v.tk)} — нет в техкартах</option>` : "")
+      + Object.entries(bySheet).map(([s, xs]) => `<optgroup label="${h(s)}">${xs.map(x => `<option value="${h(x.name)}" ${x.name === v.tk ? "selected" : ""}>${h(x.name)}</option>`).join("")}</optgroup>`).join("");
+    return `<label class="l" for="ki_tk">Техкарта</label><select class="f" id="ki_tk">${opts}</select>
+      ${!v.tk && v.tk_auto ? `<div class="muted small" style="margin-top:4px">авто: ${h(v.tk_auto)}</div>` : ""}
+      <div class="muted small" style="margin-top:4px">Из техкарты берутся состав (если он пустой), бренды «в меню» и аллергены (если не отмечены).</div>`;
+  };
+  const main = fld("name", "Название", "Например, Тартар из лосося")
+    + (has("price") ? fld("price", "Цена", "690", { num: true, max: 40 }) : "") + (has("weight") ? fld("weight", "Выход", "180 г", { max: 40 }) : "")
+    + (has("desc") ? fld("desc", "Красочное описание", "Одна-две строки для гостя", { area: true }) : "")
+    + (has("composition") ? fld("composition", "Состав", "Ингредиенты через запятую", { area: true, rows: 3, max: 1000 }) : "")
+    + (has("composition") && (tkList.length || v.tk) ? '<button class="btn ghost sm" style="margin-top:8px" data-act="kiFromTk">Состав из техкарты</button>' : "")
+    + tkField()
+    + (has("show") ? `<label class="row" style="gap:8px;margin-top:12px"><input type="checkbox" id="ki_show" ${v.show ? "checked" : ""}> Показывать в меню (колонка «Показывать»)</label>` : "");
+  const gl = kit.glossary_names || [];
+  const sauces = has("sauces") ? Array.from({ length: sc.sauce_n }, (_, n) => {
+    const cur = (v.sauces || [])[n] || "";
+    return `<label class="l" for="ki_sauce${n}">Соус / заготовка ${n + 1}</label><select class="f" id="ki_sauce${n}" data-sauce="${n}"><option value="">—</option>
+      ${cur && !gl.includes(cur) ? `<option value="${h(cur)}" selected>${h(cur)}</option>` : ""}${gl.map(x => `<option value="${h(x)}" ${x === cur ? "selected" : ""}>${h(x)}</option>`).join("")}</select>`;
+  }).join("") : "";
+  const kbju = (has("kcal") ? fld("kcal", "Ккал", "", { num: true, max: 12 }) : "") + (has("protein") ? fld("protein", "Белки, г", "", { num: true, max: 12 }) : "")
+    + (has("fat") ? fld("fat", "Жиры, г", "", { num: true, max: 12 }) : "") + (has("carbs") ? fld("carbs", "Углеводы, г", "", { num: true, max: 12 }) : "")
+    + (has("time") ? fld("time", "Время приготовления", "10 мин", { max: 40 }) : "");
+  const titles = kit.allergen_titles || (S.menu && S.menu.titles) || {};
+  const al = (has("allergens") ? `<div style="margin-top:6px">${sc.allergen_codes.map(c => `<label class="row" style="gap:8px;padding:6px 0"><input type="checkbox" data-al="${c}" ${v.allergens && v.allergens[c] ? "checked" : ""}> ${h(titles[c] || c)}</label>`).join("")}</div>` : "")
+    + (has("allergens_other") ? fld("allergens_other", "Другое", "Через запятую", { max: 200 }) : "")
+    + (has("allergens_checked") ? `<label class="row" style="gap:8px;margin-top:12px"><input type="checkbox" id="ki_allergens_checked" ${v.allergens_checked ? "checked" : ""}> Аллергены проверены</label>` : "");
+  const staff = (has("taste") ? fld("taste", "Вкус и ноты", "", { area: true, max: 300 }) : "") + (has("pairing") ? fld("pairing", "Пэйринг", "", { area: true, max: 300 }) : "")
+    + (has("serving") ? fld("serving", "Подача", "", { area: true, max: 300 }) : "") + (has("cutlery") ? fld("cutlery", "Приборы", "", { max: 300 }) : "")
+    + (has("staff_notes") ? fld("staff_notes", "Пояснения для персонала", "", { area: true, rows: 3, max: 1500 }) : "");
+  const photo = has("photo") ? (v.photo_url ? `<img src="${h(v.photo_url)}" alt="" style="width:100%;max-height:240px;object-fit:cover;border-radius:12px">` : '<div class="muted small">Фото пока нет</div>')
+    + (b.row ? `<button class="btn ghost sm" style="margin-top:8px" data-act="kiPick">Загрузить фото</button><input type="file" id="kiFile" accept="image/*" hidden>
+      <div class="muted small" style="margin-top:4px">Фото сожмётся до 1600 px и сразу попадёт в таблицу.</div>`
+      : '<div class="muted small" style="margin-top:6px">Сначала сохрани блюдо — потом можно загрузить фото.</div>') : "";
+  const f = b.row ? kiFind(b.sheet, b.row) : null;
+  view.innerHTML = det("main", "Основное", main) + det("sauce", "Соусы и заготовки", sauces) + det("kbju", "КБЖУ и время", kbju) + det("al", "Аллергены", al)
+    + det("staff", "Для персонала", staff) + det("photo", "Фото", photo)
+    + `<div class="card"><div class="row" style="gap:8px"><button class="btn" data-act="kiSave">Сохранить</button>
+      ${f ? `<button class="btn ghost sm" data-act="kiMove" data-d="-1" ${f.i === 0 ? "disabled" : ""} aria-label="Выше">↑</button>
+        <button class="btn ghost sm" data-act="kiMove" data-d="1" ${f.i === f.sc.items.length - 1 ? "disabled" : ""} aria-label="Ниже">↓</button>` : ""}</div>
+      ${b.row ? `<button class="btn danger" style="margin-top:10px" data-act="kiDel">Удалить блюдо</button>` : ""}</div>`;
+  view.querySelectorAll("details[data-blk]").forEach(d => d.addEventListener("toggle", () => { if (d.open) b.open.add(d.dataset.blk); else b.open.delete(d.dataset.blk); }));
+  const fi = $("#kiFile");
+  if (fi) fi.addEventListener("change", kiUpload);
+}
+/** Значения формы → S.ki.v и тело запроса (только поля, которые есть на экране). */
+function kiCollect() {
+  const v = S.ki.v, body = {};
+  ["name", "desc", "composition", "weight", "price", "time", "kcal", "protein", "fat", "carbs", "taste", "pairing", "serving", "cutlery", "staff_notes", "allergens_other"].forEach(k => {
+    const e = $("#ki_" + k);
+    if (e) { v[k] = e.value; body[k] = e.value; }
+  });
+  const tk = $("#ki_tk"); if (tk) { v.tk = tk.value; body.tk = tk.value; }
+  const sh = $("#ki_show"); if (sh) { v.show = sh.checked; body.show = sh.checked; }
+  const ac = $("#ki_allergens_checked"); if (ac) { v.allergens_checked = ac.checked; body.allergens_checked = ac.checked; }
+  const sauces = [...view.querySelectorAll("[data-sauce]")].map(e => e.value);
+  if (sauces.length) { v.sauces = sauces; body.sauces = sauces; }
+  const als = view.querySelectorAll("input[data-al]");
+  if (als.length) { body.allergens = {}; v.allergens = {}; als.forEach(e => { body.allergens[e.dataset.al] = e.checked; if (e.checked) v.allergens[e.dataset.al] = true; }); }
+  return body;
+}
+ACT.kiFromTk = () => {
+  const sel = $("#ki_tk"), name = (sel && sel.value) || (S.ki.v && S.ki.v.tk_auto) || "";
+  const x = ((S.amKit && S.amKit.tk_list) || []).find(t => t.name === name);
+  if (!x || !x.composition) return toast(name ? "В этой техкарте нет состава" : "Сначала выбери техкарту");
+  $("#ki_composition").value = x.composition.slice(0, 1000);
+  toast("Состав вставлен — не забудь сохранить");
+};
+function kiApply(r, msg) {
+  S.amKit = r; S.menu = null; LS.set("menu", null);
+  if (S.ki && S.ki.sheet) S.am.open.add("kitchen|" + S.ki.sheet);
+  toast(msg || "Сохранено");
+}
+async function kiCall(action, body, el) {
+  if (el) el.disabled = true;
+  try { return await api(action, body); }
+  catch (e) { toast(e.message); if (el) el.disabled = false; return null; }
+}
+ACT.kiSave = async (ds, el) => {
+  const b = S.ki;
+  if (b.kind === "section") {
+    const name = ($("#ki_name").value || "").trim();
+    if (!name) return toast("Впиши название");
+    const r = await kiCall("admin_kitchen_save", b.sheet ? { op: "rename_section", sheet: b.sheet, name } : { op: "add_section", name }, el);
+    if (r) { b.sheet = name; kiApply(r); back(); }
+    return;
+  }
+  const body = kiCollect();
+  if (!(body.name || "").trim()) return toast("Впиши название");
+  const r = await kiCall("admin_kitchen_save", { ...body, sheet: b.sheet, ...(b.row ? { op: "update_item", row: b.row, was: b.was } : { op: "add_item" }) }, el);
+  if (r) { kiApply(r); back(); }
+};
+ACT.kiDel = async (ds, el) => {
+  const b = S.ki;
+  if (!(await confirmBox(b.kind === "item" ? `Удалить «${b.was}» из меню кухни?` : `Удалить раздел «${b.was}»?`))) return;
+  const r = await kiCall("admin_kitchen_save", b.kind === "item" ? { op: "delete_item", sheet: b.sheet, row: b.row, was: b.was } : { op: "delete_section", sheet: b.sheet }, el);
+  if (r) { kiApply(r, "Удалено"); back(); }
+};
+ACT.kiMove = async (ds, el) => {
+  const b = S.ki, f = kiFind(b.sheet, b.row);
+  if (!f) return;
+  kiCollect();  // набранное не теряем
+  const d = Number(ds.d), r = await kiCall("admin_kitchen_save", { op: "move_item", sheet: b.sheet, row: b.row, was: b.was, dir: d }, el);
+  if (!r) return;
+  kiApply(r, "Порядок изменён");
+  const sc = r.sections.find(x => x.sheet === b.sheet), ni = sc && sc.items[f.i + d];
+  if (ni && ni.name === b.was) b.row = ni.row;
+  renderKitchenForm();
+};
+ACT.kiPick = () => { const fi = $("#kiFile"); if (fi) fi.click(); };
+/** Фото с телефона → jpeg до 1600 px по длинной стороне, качество 0.85; возвращает base64 без приставки. */
+function kiCompress(file) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const x = c.getContext("2d");
+      x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      res(c.toDataURL("image/jpeg", 0.85).split(",")[1]);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Не получилось открыть картинку")); };
+    img.src = url;
+  });
+}
+async function kiUpload(e) {
+  const file = e.target.files && e.target.files[0], b = S.ki;
+  if (!file) return;
+  toast("Сжимаю и загружаю…");
+  try {
+    const data = await kiCompress(file);
+    kiCollect();  // набранное не теряем
+    const r = await api("admin_kitchen_photo", { sheet: b.sheet, row: b.row, was: b.was, name: b.was, data });
+    kiApply(r, "Фото загружено");
+    const f = kiFind(b.sheet, b.row);
+    if (f) { b.v.photo = f.it.photo; b.v.photo_url = f.it.photo_url; }
+    renderKitchenForm();
+  } catch (err) { toast(err.message); e.target.value = ""; }
+}
+
+ACT.amMode = async ds => {
+  S.am.mode = ds.m;
+  if (ds.m === "kitchen" && S.amKit === undefined) { loading(); try { S.amKit = await api("admin_kitchen"); } catch (e) { S.amKit = null; } }
+  drawAdminMenu();
+};
 ACT.amSec = ds => { if (S.am.open.has(ds.k)) S.am.open.delete(ds.k); else S.am.open.add(ds.k); drawAdminMenu(); };
 
 // ---------- админка: техкарты ----------
