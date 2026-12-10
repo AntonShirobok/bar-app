@@ -518,3 +518,61 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
 /* Ставки и чаевые (Админ → Деньги) */
 .item input.f.pay-in { width: 84px; flex: none; text-align: right; padding: 8px 10px; }
 .item input.f.pay-in.sm { width: 60px; }
+
+/* ---------- админка: график смен ---------- */
+.sedays { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; margin-bottom: 4px; scrollbar-width: none; }
+.sedays::-webkit-scrollbar { display: none; }
+.seday { flex: none; width: 46px; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 5px 0 4px;
+  display: flex; flex-direction: column; align-items: center; gap: 1px; cursor: pointer; }
+.seday small { font-size: 11px; color: var(--hint); }
+.seday b { font-size: 16px; }
+.seday i { width: 5px; height: 5px; border-radius: 50%; background: transparent; }
+.seday i.has { background: var(--ok); }
+.seday.we small { color: var(--warn); }
+.seday.td { border-color: var(--accent); }
+.seday.sel { background: var(--accent); border-color: transparent; }
+.seday.sel small, .seday.sel b { color: var(--accent-text); }
+.seday.sel i.has { background: var(--accent-text); }
+.seval { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--accent); }
+.seval.off { color: var(--hint); font-weight: 400; font-size: 13px; }
+
+.sewrap { overflow: auto; max-height: 72vh; background: var(--card); border-radius: var(--r); -webkit-overflow-scrolling: touch; }
+.setbl { border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.setbl th, .setbl td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 0; text-align: center; }
+.setbl thead th { position: sticky; top: 0; z-index: 2; background: var(--card); min-width: 46px; height: 40px; font-weight: 400; }
+.setbl thead th b { display: block; font-size: 13px; line-height: 1.1; }
+.setbl thead th small { color: var(--hint); font-size: 10px; }
+.setbl thead th.we small { color: var(--warn); }
+.setbl thead th.td, .setbl td.td { background: var(--soft); }
+.setbl .sename { position: sticky; left: 0; z-index: 3; background: var(--card); min-width: 118px; max-width: 150px; text-align: left; padding: 0 8px; font-weight: 500;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.setbl thead .sename { z-index: 4; }
+.setbl .sesec th, .setbl .sesec td { background: color-mix(in srgb, var(--hint) 12%, var(--card)); height: 26px; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--head); }
+.setbl .sesec .sename { background: color-mix(in srgb, var(--hint) 12%, var(--card)); }
+.setbl td.secell { height: 40px; min-width: 46px; cursor: pointer; font-variant-numeric: tabular-nums; font-size: 11px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.setbl td.secell.we { background: color-mix(in srgb, var(--hint) 7%, var(--card)); }
+.setbl td.secell.td { background: var(--soft); }
+.setbl td.secell.on { background: color-mix(in srgb, var(--ok) 18%, var(--card)); font-weight: 600; }
+.setbl td.secell.off { color: var(--hint); }
+.setbl td.secell.pick { outline: 2px solid var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 24%, var(--card)); }
+.setbl td.secell:active { background: var(--soft); }
+
+.sebar { position: fixed; left: 0; right: 0; bottom: calc(60px + env(safe-area-inset-bottom)); z-index: 6; display: flex; align-items: center; gap: 8px;
+  padding: 8px 14px; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 14px rgba(0, 0, 0, .12); }
+.sebar span { flex: 1; }
+.sebar .btn { margin: 0; }
+
+.sebg { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, .4); display: flex; align-items: flex-end; justify-content: center; }
+.sesheet { width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto; background: var(--card); border-radius: 18px 18px 0 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); }
+.sechips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sechips .chip { font-variant-numeric: tabular-nums; }
+
+@media (min-width: 760px) {
+  :root[data-web] .sewrap { max-height: calc(100vh - 250px); }
+  :root[data-web] .sebar { left: var(--side); bottom: 0; }
+  :root[data-web] .sebg { align-items: center; }
+  :root[data-web] .sesheet { border-radius: 18px; }
+  :root[data-web] .sedays { flex-wrap: wrap; }
+  :root[data-web] .setbl thead th, :root[data-web] .setbl td.secell { min-width: 54px; }
+  :root[data-web] .setbl td.secell:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+}

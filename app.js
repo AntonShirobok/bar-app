@@ -1501,7 +1501,18 @@ const ADMIN_CATS = {
 };
 async function renderAdmin() {
   setHead("Админ");
+  if (mod("schedule") && S.schedEdOk === undefined) S.schedEdOk = LS.get("schedEdOk") === true;
+  const probe = mod("schedule") && !S.schedEdProbed;
   fresh("adm", "admin_overview", {}, d => { S.adm = d; drawAdminHome(); });
+  // правка графика — только у заведений с шаблонной таблицей: ответ-ошибка — пункт не показываем
+  if (probe) {
+    S.schedEdProbed = true;
+    api("admin_sched", { offset: 0 }).then(() => true, e => (e && e.status ? false : null)).then(ok => {  // нет связи — оставляем как было
+      if (ok === null) return;
+      LS.set("schedEdOk", ok);
+      if (ok !== S.schedEdOk) { S.schedEdOk = ok; if (view.dataset.s === "renderAdmin" && S.adm) drawAdminHome(); }
+    });
+  }
 }
 function drawAdminHome() {
   const a = S.adm, n = c => a.users.filter(ADMIN_CATS[c].test).length;
@@ -1517,13 +1528,441 @@ function drawAdminHome() {
     ${mod("tips") || mod("salary") || mod("waiters") ? t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет") : ""}
     ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", "Править и скрывать позиции") : ""}
     ${mod("tk") ? t("aSec", "tk", "📋", "Техкарты", "Править рецепты и заготовки") : ""}
+    ${mod("schedule") && S.schedEdOk ? t("aSec", "sched", "🗓", "График · Править смены", "Смены, люди, шаблоны") : ""}
     ${t("aSec", "settings", "🛠", "Настройки бара", "Название, разделы, роли")}
     ${t("aSec", "data", "⚙️", "Данные", a.bot_online ? "бот на связи" : "бот не на связи", !a.bot_online)}
   </div>`;
 }
 ACT.aCat = ds => push(() => renderAdminList(ds.c));
-ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" ? renderAdminCounters : ds.c === "menu" ? renderAdminMenu : ds.c === "tk" ? renderAdminTk
+ACT.aSec = ds => push(ds.c === "money" ? renderAdminMoney : ds.c === "counters" ? renderAdminCounters : ds.c === "menu" ? renderAdminMenu : ds.c === "tk" ? renderAdminTk : ds.c === "sched" ? renderSchedEd
   : ds.c === "settings" ? renderAdminSettings : renderAdminData);
+
+// ---------- админка: график смен ----------
+// Лист месяца целиком в памяти (S.se.d); правка клетки сразу видна на экране, на сервер уходит пакетом через 600 мс (op cells).
+// Не сохранилось — откат и тост. Структура (люди, разделы, шаблоны) — отдельные запросы без накопления.
+const SE_WAIT = 600;
+const SE_OFF = /^(0|-|—|в|вых|выходной)$/i;
+const seIsOff = v => !v || SE_OFF.test(String(v).trim());
+const sePad = n => String(n).padStart(2, "0");
+const seWeekend = w => w === "Сб" || w === "Вс";
+/** «15:00-01:00» → «15–01» для узкой клетки; всё остальное как есть. */
+function seShort(v) {
+  const m = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/.exec(v || "");
+  return m ? `${m[1]}${m[2] === "00" ? "" : ":" + m[2]}–${m[3]}${m[4] === "00" ? "" : ":" + m[4]}` : String(v || "");
+}
+function seOff() { const t = dt(S.me.today), se = S.se; return (se.y - t.getFullYear()) * 12 + se.m - (t.getMonth() + 1); }
+function seIso(day) { return `${S.se.y}-${sePad(S.se.m)}-${sePad(day)}`; }
+function sePersonAt(row) {
+  for (const sc of S.se.d.sections) { const p = sc.people.find(x => x.row === row); if (p) return p; }
+  return null;
+}
+function seSecAt(row) { return S.se.d.sections.find(x => x.row === row) || null; }
+const seTop = () => view.dataset.s === "renderSchedEd";
+/** Кеш графика у сотрудников: после правки сбрасываем, чтобы «График» и главная взяли свежее. */
+function seDropCaches() {
+  S.schedData = null;
+  for (let o = -3; o <= 3; o++) LS.set("sch" + o, null);
+  LS.set("dash", null);
+}
+function seStat(t) { const se = S.se; if (t !== undefined) se.stat = t; const el = $("#seStat"); if (el) el.textContent = se.stat || ""; }
+const seSleep = ms => new Promise(r => setTimeout(r, ms));
+async function seIdle() {  // дождаться, пока накопленное уйдёт на сервер
+  const se = S.se;
+  clearTimeout(se.t);
+  for (let i = 0; i < 100 && (se.busy || se.q.size); i++) { if (!se.busy) await seFlush(); else await seSleep(80); }
+}
+
+async function renderSchedEd() {
+  setHead("График", "править смены");
+  const se = S.se = S.se || { y: 0, m: 0, view: wide() ? "table" : "days", day: 0, sel: new Set(), pick: false, q: new Map(), stat: "", busy: false };
+  if (!se.y) { const t = dt(S.me.today); se.y = t.getFullYear(); se.m = t.getMonth() + 1; }
+  if (!se.d || se.d.year !== se.y || se.d.month !== se.m) loading();
+  if (se.d && se.d.year === se.y && se.d.month === se.m && se.q.size) return drawSchedEd();  // вернулись с другого экрана, а правки ещё уходят
+  try { se.d = await api("admin_sched", { year: se.y, month: se.m }); } catch (e) { return fail(e); }
+  seReapply();
+  drawSchedEd();
+}
+/** После свежей загрузки поверх кладём то, что ещё не ушло на сервер. */
+function seReapply() {
+  const se = S.se;
+  se.q.forEach(c => { const p = sePersonAt(c.row); if (p) { if (c.value) p.shifts[c.day] = c.value; else delete p.shifts[c.day]; } });
+}
+
+function drawSchedEd() {
+  if (!seTop()) return;
+  const se = S.se, d = se.d, off = seOff();
+  const keep = { y: window.scrollY, x: ($(".sewrap") || {}).scrollLeft || 0, sx: ($(".sedays") || {}).scrollLeft || 0 };
+  const nav = `<div class="monthnav"><button data-act="seMonth" data-d="-1" ${off <= -1 ? "disabled" : ""} aria-label="Раньше">‹</button>
+    <b>${MONTHS[d.month - 1]} ${d.year}</b><button data-act="seMonth" data-d="1" ${off >= 2 ? "disabled" : ""} aria-label="Позже">›</button></div>`;
+  if (!d.exists) {
+    view.innerHTML = nav + `<div class="card">${empty("🗓", `В таблице графика нет листа «${h(d.title)}»`)}
+      ${d.prev_exists ? `<label class="row" style="gap:8px;margin:6px 0"><input type="checkbox" id="seCopy" checked> Перенести людей и разделы из прошлого месяца (смены пустые)</label>` : ""}
+      <button class="btn" data-act="seCreate">Создать лист «${h(d.title)}»</button></div>`;
+    return;
+  }
+  if (!se.day || se.day > d.days) { const t = dt(S.me.today); se.day = t.getFullYear() === d.year && t.getMonth() + 1 === d.month ? t.getDate() : 1; }
+  const cnt = se.sel.size;
+  view.innerHTML = nav + `<div class="seg"><button data-act="seView" data-v="days" class="${se.view === "days" ? "on" : ""}">По дням</button>
+      <button data-act="seView" data-v="table" class="${se.view === "table" ? "on" : ""}">Таблица</button></div>
+    <div class="row between small" style="margin:0 4px 8px;gap:8px;flex-wrap:wrap">
+      <span class="row" style="gap:6px"><button class="btn ghost sm" data-act="sePeople">👥 Люди</button><button class="btn ghost sm" data-act="sePresets">⏱ Шаблоны</button>
+        ${se.view === "table" ? `<button class="btn ${se.pick ? "" : "ghost"} sm" data-act="sePickMode">${se.pick ? "Готово" : "Выделить"}</button>` : ""}</span>
+      <span class="muted" id="seStat">${h(se.stat || "")}</span></div>
+    ${se.view === "table" ? seTable(d, se) : seDays(d, se)}
+    ${se.view === "table" && se.pick ? `<div class="sebar"><span><b>${cnt}</b> ${plural(cnt, "клетка", "клетки", "клеток")}</span>
+      <button class="btn sm" data-act="seSelSet" ${cnt ? "" : "disabled"}>Смена…</button>
+      <button class="btn ghost sm" data-act="seSelOff" ${cnt ? "" : "disabled"}>Выходной</button>
+      <button class="btn ghost sm" data-act="seSelClear" ${cnt ? "" : "disabled"}>Снять</button></div>` : ""}`;
+  const w = $(".sewrap"), sd = $(".sedays");
+  if (w) w.scrollLeft = keep.x;
+  if (sd) sd.scrollLeft = keep.sx;
+  window.scrollTo(0, keep.y);
+  if (!w && sd) { const on = sd.querySelector(".seday.sel"); if (on && !keep.sx) sd.scrollLeft = Math.max(0, on.offsetLeft - sd.clientWidth / 2 + on.offsetWidth / 2); }
+}
+
+/** Таблица: люди × дни, имена закреплены слева. */
+function seTable(d, se) {
+  const td = seTodayDay(d);
+  let head = `<tr><th class="sename">${h(d.title)}</th>`;
+  for (let i = 1; i <= d.days; i++) {
+    const wd = d.wd[i - 1];
+    head += `<th class="${seWeekend(wd) ? "we" : ""} ${i === td ? "td" : ""}" ${se.pick ? `data-act="seColHead" data-day="${i}"` : ""}><b>${i}</b><small>${wd}</small></th>`;
+  }
+  let body = "";
+  for (const sc of d.sections) {
+    body += `<tr class="sesec"><th class="sename">${h(sc.name)}</th><td colspan="${d.days}"></td></tr>`;
+    for (const p of sc.people) {
+      body += `<tr><th class="sename" ${se.pick ? `data-act="seRowHead" data-row="${p.row}"` : ""}>${h(p.free ? "· " + p.name : p.name)}</th>`;
+      for (let i = 1; i <= d.days; i++) {
+        const v = p.shifts[i] || "", wd = d.wd[i - 1], on = se.sel.has(p.row + ":" + i);
+        body += `<td class="secell ${v ? (seIsOff(v) ? "off" : "on") : ""} ${seWeekend(wd) ? "we" : ""} ${i === td ? "td" : ""} ${on ? "pick" : ""}" data-act="seCell" data-row="${p.row}" data-day="${i}"
+          title="${h(v)}">${v ? h(seShort(v)) : ""}</td>`;
+      }
+      body += `</tr>`;
+    }
+  }
+  return `<div class="sewrap"><table class="setbl"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+    <div class="muted small" style="margin:6px 4px 0">${se.pick ? "Нажимай на клетки, имена и числа — выделение. Потом «Смена…» или «Выходной»." : "Нажми на клетку — выбрать смену. Долгое нажатие — выделить несколько."}</div>`;
+}
+function seTodayDay(d) { const t = dt(S.me.today); return t.getFullYear() === d.year && t.getMonth() + 1 === d.month ? t.getDate() : 0; }
+
+/** По дням: лента чисел и список людей выбранного дня. */
+function seDays(d, se) {
+  const td = seTodayDay(d), day = se.day;
+  let strip = "";
+  for (let i = 1; i <= d.days; i++) {
+    const wd = d.wd[i - 1], has = d.sections.some(sc => sc.people.some(p => !seIsOff(p.shifts[i])));
+    strip += `<button class="seday ${i === day ? "sel" : ""} ${i === td ? "td" : ""} ${seWeekend(wd) ? "we" : ""}" data-act="seDay" data-i="${i}"><small>${wd}</small><b>${i}</b><i class="${has ? "has" : ""}"></i></button>`;
+  }
+  let html = `<div class="sedays">${strip}</div><div class="card"><h3>${human(seIso(day))}</h3>`;
+  if (!d.sections.some(sc => sc.people.length)) html += `<div class="muted small">Людей в графике нет — добавь их в «👥 Люди».</div>`;
+  for (const sc of d.sections) {
+    if (!sc.people.length) continue;
+    const n = sc.people.filter(p => !seIsOff(p.shifts[day])).length;
+    html += `<div class="muted small" style="margin-top:10px">${h(sc.name)} · ${n} на смене</div><div class="list">`;
+    for (const p of sc.people) {
+      const v = p.shifts[day] || "", off = seIsOff(v);
+      html += `<div class="item tap" data-act="seCell" data-row="${p.row}" data-day="${day}"><div class="grow"><div class="t">${h(p.name)}</div></div>
+        <span class="seval ${off ? "off" : ""}">${off ? "выходной" : h(v)}</span></div>`;
+    }
+    html += `</div>`;
+  }
+  return html + `</div>`;
+}
+
+ACT.seMonth = async (ds, el) => {
+  el.disabled = true;
+  await seIdle();
+  const se = S.se, t = new Date(se.y, se.m - 1 + Number(ds.d), 1);
+  se.y = t.getFullYear(); se.m = t.getMonth() + 1; se.sel = new Set(); se.pick = false; se.d = null; se.day = 0;
+  renderSchedEd();
+};
+ACT.seView = ds => { S.se.view = ds.v; S.se.pick = false; S.se.sel = new Set(); drawSchedEd(); };
+ACT.seDay = ds => { S.se.day = Number(ds.i); drawSchedEd(); };
+ACT.sePickMode = () => { const se = S.se; se.pick = !se.pick; se.sel = new Set(); drawSchedEd(); };
+ACT.seSelClear = () => { S.se.sel = new Set(); drawSchedEd(); };
+ACT.seColHead = ds => {
+  const se = S.se, day = Number(ds.day), keys = se.d.sections.flatMap(sc => sc.people.map(p => p.row + ":" + day));
+  const all = keys.every(k => se.sel.has(k));
+  keys.forEach(k => all ? se.sel.delete(k) : se.sel.add(k));
+  drawSchedEd();
+};
+ACT.seRowHead = ds => {
+  const se = S.se, row = Number(ds.row), keys = [];
+  for (let i = 1; i <= se.d.days; i++) keys.push(row + ":" + i);
+  const all = keys.every(k => se.sel.has(k));
+  keys.forEach(k => all ? se.sel.delete(k) : se.sel.add(k));
+  drawSchedEd();
+};
+ACT.seCell = (ds, el, e) => {
+  const se = S.se;
+  if (se.noClick) { se.noClick = false; return; }  // после долгого нажатия
+  const row = Number(ds.row), day = Number(ds.day);
+  if (se.pick && se.view === "table") {
+    const k = row + ":" + day;
+    if (se.sel.has(k)) se.sel.delete(k); else se.sel.add(k);
+    return drawSchedEd();
+  }
+  sePicker([{ row, day }]);
+};
+ACT.seSelSet = () => { const t = seSelTargets(); if (t.length) sePicker(t); };
+ACT.seSelOff = () => { const t = seSelTargets(); if (t.length) seApply(t, ""); };
+function seSelTargets() { return [...S.se.sel].map(k => { const [r, d] = k.split(":"); return { row: Number(r), day: Number(d) }; }).filter(t => sePersonAt(t.row)); }
+// долгое нажатие на клетку таблицы — режим выделения
+(() => {
+  let timer = null, sx = 0, sy = 0;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  view.addEventListener("pointerdown", e => {
+    const c = e.target.closest(".secell");
+    if (!c || !S.se || !seTop()) return;
+    sx = e.clientX; sy = e.clientY;
+    timer = setTimeout(() => {
+      timer = null;
+      const se = S.se; se.pick = true; se.noClick = true; se.sel.add(c.dataset.row + ":" + c.dataset.day);
+      haptic("medium"); drawSchedEd();
+      setTimeout(() => { if (S.se) S.se.noClick = false; }, 400);
+    }, 520);
+  });
+  view.addEventListener("pointermove", e => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) stop(); });
+  ["pointerup", "pointercancel", "pointerleave", "scroll"].forEach(n => view.addEventListener(n, stop, true));
+})();
+
+// --- выбор смены ---
+function sePicker(targets) {
+  const se = S.se, d = se.d, one = targets.length === 1;
+  const p0 = sePersonAt(targets[0].row);
+  if (!p0) return toast("График изменился — обнови экран");
+  const cur = one ? (p0.shifts[targets[0].day] || "") : "";
+  se.pk = { targets, wd: new Set() };
+  const title = one ? `${p0.name} · ${human(seIso(targets[0].day))}` : `Выбрано ${targets.length} ${plural(targets.length, "клетка", "клетки", "клеток")}`;
+  const [a, b] = /^(\d{2}:\d{2})-(\d{2}:\d{2})$/.test(cur) ? cur.split("-") : ["15:00", "01:00"];
+  const bg = document.createElement("div");
+  bg.id = "sePick"; bg.className = "sebg";
+  bg.innerHTML = `<div class="sesheet" role="dialog" aria-label="Смена"><div class="row between"><h3 style="margin:0">${h(title)}</h3>
+      <button class="btn ghost sm" data-act="sePickClose" aria-label="Закрыть">✕</button></div>
+    ${one ? `<div class="muted small" style="margin:2px 0 8px">Сейчас: ${cur ? h(cur) : "пусто"}</div>` : `<div style="height:8px"></div>`}
+    <div class="sechips">${d.presets.map((v, i) => `<button class="chip ${v === cur ? "on" : ""}" data-act="sePickVal" data-i="${i}">${h(v)}</button>`).join("")}
+      <button class="chip" data-act="sePickVal" data-i="-1">Выходной</button></div>
+    <label class="l">Своё время</label>
+    <div class="row" style="gap:8px">${timeSel("seA", a)}<span>–</span>${timeSel("seB", b)}<button class="btn sm" data-act="sePickTime">Поставить</button></div>
+    <label class="l" for="seTxt">Или текст (до 40 символов)</label>
+    <div class="row" style="gap:8px"><input class="f" id="seTxt" maxlength="40" autocomplete="off" placeholder="например, отпуск"><button class="btn sm" data-act="sePickText">Поставить</button></div>
+    ${one ? `<label class="l">Повторить по дням недели (весь месяц)</label>
+      <div class="sechips">${["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map(w => `<button class="chip" data-act="sePickWd" data-w="${w}">${w}</button>`).join("")}</div>` : ""}</div>`;
+  bg.addEventListener("click", e => { if (e.target === bg) sePickClose(); else onAct(e); });
+  document.body.appendChild(bg);
+}
+function sePickClose() { const el = $("#sePick"); if (el) el.remove(); if (S.se) S.se.pk = null; }
+ACT.sePickClose = sePickClose;
+ACT.sePickWd = (ds, el) => { const w = S.se.pk.wd; if (w.has(ds.w)) w.delete(ds.w); else w.add(ds.w); el.classList.toggle("on", w.has(ds.w)); };
+ACT.sePickVal = ds => { const i = Number(ds.i); sePickDone(i < 0 ? "" : S.se.d.presets[i]); };
+ACT.sePickTime = () => sePickDone(`${timeVal("seA")}-${timeVal("seB")}`);
+ACT.sePickText = () => { const v = $("#seTxt").value.trim(); if (!v) return toast("Впиши текст или нажми «Выходной»"); sePickDone(v); };
+function sePickDone(value) {
+  const se = S.se, pk = se.pk;
+  if (!pk) return;
+  let targets = pk.targets.slice();
+  if (targets.length === 1 && pk.wd.size) {  // «каждый пн/ср»: все такие дни месяца у этого человека
+    const row = targets[0].row, ex = new Set([targets[0].day]);
+    for (let i = 1; i <= se.d.days; i++) if (pk.wd.has(se.d.wd[i - 1])) ex.add(i);
+    targets = [...ex].map(day => ({ row, day }));
+  }
+  sePickClose();
+  se.sel = new Set(); se.pick = false;
+  seApply(targets, value);
+}
+/** Поставить значение в клетки: сразу на экране, на сервер — пакетом. */
+function seApply(targets, value) {
+  const se = S.se;
+  value = String(value || "").trim();
+  let n = 0;
+  targets.forEach(t => {
+    const p = sePersonAt(t.row);
+    if (!p) return;
+    const key = t.row + ":" + t.day, old = p.shifts[t.day] || "", q = se.q.get(key);
+    if (old === value) return;
+    se.q.set(key, { row: t.row, was: p.name, day: t.day, value, prev: q ? q.prev : old });
+    if (value) p.shifts[t.day] = value; else delete p.shifts[t.day];
+    n++;
+  });
+  se.sel = new Set(); se.pick = false;
+  drawSchedEd();
+  if (n) { seStat("Сохраняю…"); clearTimeout(se.t); se.t = setTimeout(seFlush, SE_WAIT); }
+}
+async function seFlush() {
+  const se = S.se;
+  if (!se || !se.q.size) return;
+  if (se.busy) { clearTimeout(se.t); se.t = setTimeout(seFlush, 200); return; }
+  se.t = null;
+  const batch = [...se.q.values()], y = se.y, m = se.m;
+  se.q = new Map(); se.busy = true;
+  try {
+    const r = await api("admin_sched_save", { op: "cells", year: y, month: m, changes: batch.map(c => ({ row: c.row, was: c.was, day: c.day, value: c.value })) });
+    seDropCaches();
+    if (se.y === y && se.m === m && !se.q.size) se.d = r;
+    seStat("Сохранено ✓");
+  } catch (e) {
+    toast(e.message);
+    seStat("Не сохранилось");
+    if (se.y === y && se.m === m) {  // откат: берём то, что сейчас в таблице, и кладём поверх то, что ещё не отправляли
+      batch.forEach(c => { const p = sePersonAt(c.row); if (p && !se.q.has(c.row + ":" + c.day)) { if (c.prev) p.shifts[c.day] = c.prev; else delete p.shifts[c.day]; } });
+      try { se.d = await api("admin_sched", { year: y, month: m }); seReapply(); } catch (e2) { /* останется откат на месте */ }
+    }
+  } finally { se.busy = false; }
+  if (se.q.size && !se.t) se.t = setTimeout(seFlush, SE_WAIT);
+  drawSchedEd();
+}
+
+// --- лист месяца ---
+async function seCall(body, el) {
+  const se = S.se;
+  await seIdle();
+  if (el) el.disabled = true;
+  try {
+    const r = await api("admin_sched_save", { year: se.y, month: se.m, ...body });
+    seDropCaches();
+    se.d = r;
+    return r;
+  } catch (e) { toast(e.message); if (el) el.disabled = false; return null; }
+}
+ACT.seCreate = async (ds, el) => {
+  const copy = $("#seCopy") ? $("#seCopy").checked : false;
+  const r = await seCall({ op: "create_month", copy_people: copy }, el);
+  if (r) { toast("Лист создан"); drawSchedEd(); }
+};
+
+// --- люди и разделы ---
+function renderSchedPeople() {
+  const se = S.se, d = se.d;
+  setHead("Люди и разделы", `${MONTHS[d.month - 1]} ${d.year}`);
+  view.innerHTML = d.sections.map(sc => `<div class="card"><div class="row between" style="gap:8px"><h3 style="margin:0">${h(sc.name)}</h3>
+      <span class="row" style="gap:6px"><button class="btn ghost sm" data-act="seSecEdit" data-row="${sc.row}" aria-label="Раздел">✏️</button>
+        <button class="btn ghost sm" data-act="seAddPerson" data-sec="${sc.row}">＋ Человек</button></span></div>
+      <div class="list" style="margin-top:6px">${sc.people.length ? sc.people.map(p => `<div class="item tap chev" data-act="sePerson" data-row="${p.row}">
+        <div class="grow"><div class="t">${h(p.name)}</div><div class="s">${p.free ? "строка раздела со сменами" : p.phone ? h(p.phone) : "без телефона"}</div></div></div>`).join("")
+        : `<div class="muted small" style="padding:8px 14px">Раздел пустой</div>`}</div></div>`).join("")
+    + `<button class="btn ghost" data-act="seAddSec">＋ Раздел</button>
+    <div class="muted small" style="margin:8px 4px">Люди добавляются в лист этого месяца. В следующий месяц они переедут, когда создашь лист кнопкой «Создать лист».</div>`;
+}
+ACT.sePeople = () => push(renderSchedPeople);
+ACT.sePerson = ds => {
+  const row = Number(ds.row), p = sePersonAt(row), sc = S.se.d.sections.find(x => x.people.some(q => q.row === row));
+  if (!p) return toast("График изменился — обнови экран");
+  S.sp = { row, was: p.name, free: p.free, sec: sc.row, secName: sc.name, v: { name: p.name, phone: p.phone } };
+  push(renderSchedPerson);
+};
+ACT.seAddPerson = ds => {
+  const sc = seSecAt(Number(ds.sec));
+  S.sp = { row: 0, was: "", sec: sc.row, secName: sc.name, v: { name: "", phone: "" } };
+  push(renderSchedPerson);
+};
+function renderSchedPerson() {
+  const sp = S.sp, d = S.se.d, sc = seSecAt(sp.sec);
+  setHead(sp.row ? "Человек" : "Новый человек", sp.secName);
+  const have = new Set(d.sections.flatMap(s => s.people.map(p => normN(p.name))));
+  const users = sp.row ? [] : d.users.filter(u => !have.has(normN(u.name)));
+  const idx = sc ? sc.people.findIndex(p => p.row === sp.row) : -1;
+  view.innerHTML = `<div class="card">
+    ${users.length ? `<label class="l" for="spUser">Сотрудник из приложения</label>
+      <select class="f" id="spUser"><option value="">— выбрать или впиши имя ниже —</option>${users.map((u, i) => `<option value="${i}">${h(u.name)}${u.role ? " · " + h(u.role) : ""}</option>`).join("")}</select>` : ""}
+    <label class="l" for="spName">Имя в графике</label>
+    <input class="f" id="spName" maxlength="80" autocomplete="off" placeholder="Фамилия Имя" value="${h(sp.v.name)}">
+    ${sp.free ? "" : `<label class="l" for="spPhone">Телефон (можно не указывать)</label>
+    <input class="f" id="spPhone" maxlength="30" inputmode="tel" autocomplete="off" placeholder="+7 900 000-00-00" value="${h(sp.v.phone)}">`}
+    <div class="row" style="margin-top:12px;gap:8px"><button class="btn" data-act="spSave">Сохранить</button>
+      ${sp.row && !sp.free ? `<button class="btn ghost sm" data-act="spMove" data-d="-1" ${idx <= 0 ? "disabled" : ""} aria-label="Выше">↑</button>
+        <button class="btn ghost sm" data-act="spMove" data-d="1" ${idx < 0 || idx >= sc.people.length - 1 ? "disabled" : ""} aria-label="Ниже">↓</button>` : ""}</div>
+    ${sp.row ? `<button class="btn danger" data-act="spDel">${sp.free ? "Убрать смены" : "Удалить из графика"}</button>
+      <div class="muted small" style="margin-top:6px">${sp.free ? "Раздел останется, смены в его строке очистятся." : "Строка человека уйдёт из листа этого месяца вместе со сменами."}</div>` : ""}</div>`;
+  const sel = $("#spUser");
+  if (sel) sel.addEventListener("change", () => {
+    const u = users[Number(sel.value)];
+    if (u) $("#spName").value = u.name;
+  });
+}
+const normN = s => String(s || "").trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
+ACT.spSave = async (ds, el) => {
+  const sp = S.sp, name = $("#spName").value.trim(), phone = $("#spPhone") ? $("#spPhone").value.trim() : undefined;
+  if (!name) return toast("Впиши имя");
+  const r = await seCall(sp.row ? { op: "rename_person", row: sp.row, was: sp.was, name, ...(phone !== undefined ? { phone } : {}) }
+    : { op: "add_person", section_row: sp.sec, section_name: sp.secName, name, phone: phone || "" }, el);
+  if (r) { toast("Сохранено"); back(); }
+};
+ACT.spDel = async (ds, el) => {
+  const sp = S.sp;
+  if (!(await confirmBox(sp.free ? `Очистить смены в строке «${sp.was}»?` : `Удалить «${sp.was}» из графика этого месяца?`))) return;
+  const r = await seCall({ op: "delete_person", row: sp.row, was: sp.was }, el);
+  if (r) { toast("Удалено"); back(); }
+};
+ACT.spMove = async (ds, el) => {
+  const sp = S.sp, dir = Number(ds.d), r = await seCall({ op: "move_person", row: sp.row, was: sp.was, dir }, el);
+  if (!r) return;
+  const sc = r.sections.find(x => x.row === sp.sec) || r.sections.find(x => x.people.some(p => p.name === sp.was)), np = sc && sc.people.find(p => p.name === sp.was);
+  if (np) sp.row = np.row;
+  toast("Порядок изменён");
+  renderSchedPerson();
+};
+ACT.seSecEdit = ds => {
+  const sc = seSecAt(Number(ds.row));
+  S.ss = { row: sc.row, was: sc.name, empty: !sc.people.length };
+  push(renderSchedSection);
+};
+ACT.seAddSec = () => { S.ss = { row: 0, was: "", empty: true }; push(renderSchedSection); };
+function renderSchedSection() {
+  const ss = S.ss;
+  setHead(ss.row ? "Раздел" : "Новый раздел", "график");
+  view.innerHTML = `<div class="card"><label class="l" for="ssName">Название</label>
+    <input class="f" id="ssName" maxlength="80" autocomplete="off" placeholder="Например, Бармены" value="${h(ss.was)}">
+    <button class="btn" data-act="ssSave" style="margin-top:12px">Сохранить</button>
+    ${ss.row ? `<button class="btn danger" data-act="ssDel" ${ss.empty ? "" : "disabled"}>Удалить раздел</button>
+      ${ss.empty ? "" : `<div class="muted small" style="margin-top:6px">Удалить можно только пустой раздел — сначала убери людей.</div>`}` : ""}</div>`;
+}
+ACT.ssSave = async (ds, el) => {
+  const ss = S.ss, name = $("#ssName").value.trim();
+  if (!name) return toast("Впиши название");
+  const r = await seCall(ss.row ? { op: "rename_section", row: ss.row, was: ss.was, name } : { op: "add_section", name }, el);
+  if (r) { toast("Сохранено"); back(); }
+};
+ACT.ssDel = async (ds, el) => {
+  const ss = S.ss;
+  if (!(await confirmBox(`Удалить раздел «${ss.was}»?`))) return;
+  const r = await seCall({ op: "delete_section", row: ss.row, was: ss.was }, el);
+  if (r) { toast("Удалено"); back(); }
+};
+
+// --- шаблоны смен ---
+ACT.sePresets = () => { S.spr = S.se.d.presets.slice(); push(renderSchedPresets); };
+function renderSchedPresets() {
+  const list = S.spr, custom = S.se.d.presets_custom;
+  setHead("Шаблоны смен", "быстрый выбор");
+  view.innerHTML = `<div class="card"><div class="muted small" style="margin-bottom:8px">Эти кнопки появляются, когда выбираешь смену. ${custom ? "" : "Сейчас — самые частые смены из листа."} Не больше 12.</div>
+    <div class="list">${list.length ? list.map((v, i) => `<div class="item"><div class="grow"><div class="t num">${h(v)}</div></div>
+      <button class="btn ghost sm" data-act="sprDel" data-i="${i}" aria-label="Убрать">✕</button></div>`).join("") : `<div class="muted small" style="padding:8px 14px">Шаблонов нет</div>`}</div>
+    <label class="l">Добавить время</label>
+    <div class="row" style="gap:8px">${timeSel("sprA", "15:00")}<span>–</span>${timeSel("sprB", "01:00")}<button class="btn sm" data-act="sprAddTime">＋</button></div>
+    <label class="l" for="sprTxt">Или текст</label>
+    <div class="row" style="gap:8px"><input class="f" id="sprTxt" maxlength="40" autocomplete="off" placeholder="например, отпуск"><button class="btn sm" data-act="sprAddText">＋</button></div>
+    <button class="btn" data-act="sprSave" style="margin-top:12px">Сохранить</button>
+    ${custom ? `<button class="btn ghost" data-act="sprReset">Вернуть частые из листа</button>` : ""}</div>`;
+}
+function sprAdd(v) {
+  v = String(v).trim();
+  if (!v) return;
+  if (S.spr.includes(v)) return toast("Такой уже есть");
+  if (S.spr.length >= 12) return toast("Не больше 12 шаблонов");
+  S.spr.push(v); renderSchedPresets();
+}
+ACT.sprAddTime = () => sprAdd(`${timeVal("sprA")}-${timeVal("sprB")}`);
+ACT.sprAddText = () => sprAdd($("#sprTxt").value);
+ACT.sprDel = ds => { S.spr.splice(Number(ds.i), 1); renderSchedPresets(); };
+ACT.sprSave = async (ds, el) => {
+  const r = await seCall({ op: "presets", list: S.spr }, el);
+  if (r) { toast("Сохранено"); back(); }
+};
+ACT.sprReset = async (ds, el) => {
+  const r = await seCall({ op: "presets", list: [] }, el);
+  if (r) { toast("Шаблоны вернулись к частым сменам"); back(); }
+};
 
 // ---------- админка: что показывать в меню ----------
 /** Разделы и позиции с переключателями: выключил — у всех пропало из меню (в таблицах ничего не меняется). */
