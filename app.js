@@ -2756,15 +2756,202 @@ function renderAdminList(cat) {
   if (withSearch) S.admRedraw = drawList;
   const draw = () => {
     if (!$("#aList")) {
-      view.innerHTML = `${withSearch ? `<input class="search" id="aq" type="search" placeholder="Имя, @ник, роль" autocomplete="off" enterkeyhint="search" value="${h(S.admQ || "")}">` : ""}
+      view.innerHTML = `${withSearch ? `<div id="aInv"></div><input class="search" id="aq" type="search" placeholder="Имя, @ник, роль" autocomplete="off" enterkeyhint="search" value="${h(S.admQ || "")}">` : ""}
         <div id="aList"></div><div class="muted small" style="text-align:center">${withSearch ? `«В ${guestShort()}» — откроет меню, винил и ${h(cfg().checkin_title)}. ` : ""}Нажми на человека, чтобы назначить роль и имена в таблицах.</div>`;
       if (withSearch) $("#aq").addEventListener("input", e => { S.admQ = e.target.value; drawList(); });
     }
     drawList();
+    if (withSearch) drawInvites();
   };
   if (S.adm) draw();
   fresh("adm", "admin_overview", {}, d => { S.adm = d; draw(); });
+  if (withSearch) loadInvites();
 }
+// ================= ПРИГЛАШЕНИЕ СОТРУДНИКА =================
+/** QR-код без внешних сервисов: байтовый режим, коррекция M, версии 1–10 (до ~200 байт). Возвращает SVG-строку. */
+const QR = (() => {
+  const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26], BLK = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+  const raw = v => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const a = Math.floor(v / 7) + 2; r -= (25 * a - 10) * a - 55; if (v >= 7) r -= 36; } return r; };
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z; };
+  const gen = n => { const r = new Array(n).fill(0); r[n - 1] = 1; let root = 1;
+    for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) { r[j] = mul(r[j], root); if (j + 1 < n) r[j] ^= r[j + 1]; } root = mul(root, 2); } return r; };
+  const rem = (data, g) => { const res = new Array(g.length).fill(0); data.forEach(b => { const f = b ^ res.shift(); res.push(0); g.forEach((c, i) => { res[i] ^= mul(c, f); }); }); return res; };
+  function make(text) {
+    const bytes = Array.from(new TextEncoder().encode(text));
+    let v = 1;
+    while (v <= 10 && (Math.floor(raw(v) / 8) - ECC[v] * BLK[v]) * 8 < 4 + (v < 10 ? 8 : 16) + 8 * bytes.length) v++;
+    if (v > 10) return null;
+    const bits = [], put = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    put(4, 4); put(bytes.length, v < 10 ? 8 : 16); bytes.forEach(b => put(b, 8));
+    const cap = (Math.floor(raw(v) / 8) - ECC[v] * BLK[v]) * 8;
+    put(0, Math.min(4, cap - bits.length)); while (bits.length % 8) bits.push(0);
+    for (let p = 0xEC; bits.length < cap; p ^= 0xEC ^ 0x11) put(p, 8);
+    const data = []; for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(""), 2));
+    const nb = BLK[v], el = ECC[v], rc = Math.floor(raw(v) / 8), ns = nb - rc % nb, sl = Math.floor(rc / nb), g = gen(el), blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) {
+      const d = data.slice(k, k + sl - el + (i < ns ? 0 : 1)); k += d.length;
+      const e = rem(d, g); if (i < ns) d.push(0); blocks.push(d.concat(e));
+    }
+    const words = []; for (let i = 0; i < blocks[0].length; i++) blocks.forEach((b, j) => { if (i !== sl - el || j >= ns) words.push(b[i]); });
+    const size = v * 4 + 17, m = Array.from({ length: size }, () => new Array(size).fill(false)), fn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (x, y, d) => { m[y][x] = d; fn[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    const finder = (x, y) => { for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.max(Math.abs(dx), Math.abs(dy)), xx = x + dx, yy = y + dy;
+      if (xx >= 0 && xx < size && yy >= 0 && yy < size) set(xx, yy, d !== 2 && d !== 4); } };
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+    const na = v === 1 ? 0 : Math.floor(v / 7) + 2, step = v === 32 ? 26 : Math.ceil((v * 4 + 4) / (na * 2 - 2)) * 2, pos = [6];
+    for (let p = size - 7; pos.length < na; p -= step) pos.splice(1, 0, p);
+    pos.forEach((a, i) => pos.forEach((b, j) => {
+      if ((i === 0 && j === 0) || (i === 0 && j === na - 1) || (i === na - 1 && j === 0)) return;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(a + dx, b + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
+    const fmt = mask => {
+      const d = (0 << 3) | mask; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+      const b = ((d << 10) | r) ^ 0x5412, bit = i => ((b >>> i) & 1) !== 0;
+      for (let i = 0; i <= 5; i++) set(8, i, bit(i)); set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
+      set(8, size - 8, true);
+    };
+    fmt(0);
+    if (v >= 7) { let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+      const b = (v << 12) | r; for (let i = 0; i < 18; i++) { const bit = ((b >>> i) & 1) !== 0, a = size - 11 + i % 3, c = Math.floor(i / 3); set(a, c, bit); set(c, a, bit); } }
+    let i = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - vert : vert;
+        if (!fn[y][x] && i < words.length * 8) { m[y][x] = ((words[i >>> 3] >>> (7 - (i & 7))) & 1) !== 0; i++; }
+      }
+    }
+    const masks = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x, y) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+      (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => x * y % 2 + x * y % 3 === 0,
+      (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0];
+    const apply = k => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && masks[k](x, y)) m[y][x] = !m[y][x]; };
+    const penalty = () => {  // одноцветные ряды, блоки 2×2 и перекос тёмных/светлых — по правилам стандарта (без поиска «ложных» меток)
+      let p = 0, dark = 0;
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        if (m[y][x]) dark++;
+        if (x + 1 < size && y + 1 < size && m[y][x] === m[y][x + 1] && m[y][x] === m[y + 1][x] && m[y][x] === m[y + 1][x + 1]) p += 3;
+      }
+      for (let a = 0; a < size; a++) [0, 1].forEach(t => { let run = 1;
+        for (let b = 1; b <= size; b++) {
+          const same = b < size && (t ? m[b][a] === m[b - 1][a] : m[a][b] === m[a][b - 1]);
+          if (same) run++; else { if (run >= 5) p += run - 2; run = 1; }
+        } });
+      return p + Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10;
+    };
+    let best = 0, bp = Infinity;
+    for (let k = 0; k < 8; k++) { apply(k); fmt(k); const p = penalty(); if (p < bp) { bp = p; best = k; } apply(k); }
+    apply(best); fmt(best);
+    return { size, m };
+  }
+  return { svg(text) {
+    const q = make(text); if (!q) return "";
+    const n = q.size + 8; let d = "";
+    for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) if (q.m[y][x]) d += `M${x + 4} ${y + 4}h1v1h-1z`;
+    return `<svg viewBox="0 0 ${n} ${n}" role="img" aria-label="QR-код приглашения" shape-rendering="crispEdges" style="width:100%;height:auto;display:block"><rect width="${n}" height="${n}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  }, make };
+})();
+
+const invDay = s => s ? `${s.slice(8, 10)}.${s.slice(5, 7)}` : "";
+/** Группа «Приглашены» над списком людей и кнопка «＋ Сотрудник». S.invs: null — ещё не знаем, false — у этого бара приглашений нет (Bus). */
+function drawInvites() {
+  const box = $("#aInv");
+  if (!box) return;
+  if (S.invs === false || S.invs === undefined) { box.innerHTML = ""; return; }
+  const list = S.invs || [];
+  box.innerHTML = `<button class="btn" data-act="invNew" style="margin-bottom:10px">＋ Сотрудник</button>
+    ${list.length ? `<div class="card" style="padding:0"><div class="muted small" style="padding:12px 14px 0"><b>✉️ Приглашены</b> · ${list.length}</div><div class="list" style="margin:0">${list.map(i => `<div class="item tap" data-act="invShow" data-code="${h(i.code)}">
+      <div class="ava">${h(initials(i.name))}</div><div class="grow"><div class="t">${h(i.name)}</div>
+      <div class="s"><span class="tag">${h(i.role)}</span> ждёт · до ${h(invDay(i.expires))}</div></div>
+      <button class="btn sm danger" style="flex:none" data-act="invCancel" data-code="${h(i.code)}" aria-label="Отменить приглашение">✕</button></div>`).join("")}</div></div>` : ""}`;
+}
+async function loadInvites() {
+  try { S.invs = (await api("admin_invites")).invites; } catch (e) { S.invs = e.status ? false : S.invs; }
+  drawInvites();
+}
+ACT.invNew = () => push(() => renderInviteForm());
+ACT.invShow = (ds, el, e) => {
+  if (e.target.closest("[data-act=invCancel]")) return;
+  const i = (S.invs || []).find(x => x.code === ds.code);
+  if (i) push(() => renderInviteShow(i));
+};
+ACT.invCancel = async (ds, el) => {
+  const i = (S.invs || []).find(x => x.code === ds.code);
+  if (!(await confirmBox(`Отменить приглашение для «${i ? i.name : ""}»? Ссылка перестанет работать.`))) return;
+  el.disabled = true;
+  try { S.invs = (await api("admin_invite_cancel", { code: ds.code })).invites; toast("Приглашение отменено"); drawInvites(); }
+  catch (e) { toast(e.message); el.disabled = false; }
+};
+async function renderInviteForm() {
+  setHead("Новый сотрудник", "приглашение по ссылке");
+  loading();
+  let roles = [];
+  try {
+    const p = await api("admin_pay");
+    roles = p.roles.map(r => ({ role: r.role, rate: r.rate_set ? r.rate : 0, coef: r.coef }));
+  } catch (e) {
+    try { roles = (await api("admin_rates")).roles.map(r => ({ role: r.role, rate: r.rate, coef: 1 })); } catch (e2) { return fail(e2); }
+  }
+  S.invRoles = roles;
+  view.innerHTML = `<div class="card">
+    <label class="l" style="margin-top:0">Имя</label><input class="f" id="ivName" autocomplete="off" placeholder="Иван Котов" maxlength="80">
+    <label class="l">Роль</label><select class="f" id="ivRole">${roles.map(r => `<option>${h(r.role)}</option>`).join("")}</select>
+    <label class="l">Телефон <span class="muted small">(для графика, не обязательно)</span></label><input class="f" id="ivPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="+7 900 000-00-00">
+    <label class="l">Имя в таблице чаевых</label><input class="f" id="ivTips" autocomplete="off" maxlength="80" placeholder="как в таблице">
+    <div class="row" style="margin-top:10px;gap:10px"><div class="grow"><label class="l" style="margin-top:0">Ставка, ₽/ч</label><input class="f num" id="ivRate" type="number" inputmode="decimal" min="0" step="10"></div>
+      <div class="grow"><label class="l" style="margin-top:0">Коэффициент</label><input class="f num" id="ivCoef" type="number" inputmode="decimal" min="0" max="10" step="0.1"></div></div>
+    <div class="muted small" id="ivHint" style="margin-top:4px"></div>
+    <div class="row between" style="margin-top:14px"><div class="grow"><div class="t">Сразу добавить в график</div><div class="muted small">Текущий месяц и следующий, если лист уже есть</div></div>
+      <label class="switch"><input type="checkbox" id="ivSched" checked><span></span></label></div>
+    <button class="btn" data-act="invCreate" style="margin-top:14px">Создать приглашение</button></div>
+    <div class="muted small" style="text-align:center">Ссылку отправьте человеку — он откроет её в Telegram, и доступ откроется сам, без заявки.</div>`;
+  const hint = () => {
+    const r = roles.find(x => x.role === $("#ivRole").value) || {};
+    $("#ivRate").placeholder = r.rate ? "по роли: " + r.rate : "по роли";
+    $("#ivCoef").placeholder = "по роли: " + (r.coef ?? 1);
+    $("#ivHint").textContent = `Пустые поля — как у роли «${r.role || ""}»: ставка ${r.rate ? r.rate + " ₽/ч" : "не задана"}, коэффициент ${r.coef ?? 1}.`;
+  };
+  $("#ivRole").addEventListener("change", hint); hint();
+  let touched = false;
+  $("#ivTips").addEventListener("input", () => { touched = true; });
+  $("#ivName").addEventListener("input", e => { if (!touched) $("#ivTips").value = e.target.value; });  // пока имя в таблице не правили руками — то же, что имя
+}
+ACT.invCreate = async (ds, el) => {
+  const name = $("#ivName").value.trim();
+  if (!name) { toast("Впишите имя"); $("#ivName").focus(); return; }
+  el.disabled = true;
+  const body = { name, role: $("#ivRole").value, phone: $("#ivPhone").value.trim(), tips_name: $("#ivTips").value.trim(),
+    rate: $("#ivRate").value.trim(), coef: $("#ivCoef").value.trim(), add_to_schedule: $("#ivSched").checked };
+  try {
+    const r = await api("admin_invite_create", body);
+    S.invs = [r.invite].concat((S.invs || []).filter(x => x.code !== r.invite.code));
+    renderInviteShow(r.invite, r.schedule);
+  } catch (e) { toast(e.message); el.disabled = false; }
+};
+function renderInviteShow(inv, sched) {
+  setHead("Приглашение", inv.name);
+  const days = Math.max(1, Math.ceil((Date.parse(inv.expires) - Date.now()) / 864e5)), qr = QR.svg(inv.link);
+  const sc = sched || null;
+  view.innerHTML = `<div class="card"><div class="row" style="gap:12px"><div class="ava big">${h(initials(inv.name))}</div>
+      <div class="grow"><h3>${h(inv.name)}</h3><div class="muted small">${h(inv.role)}${inv.phone ? " · " + h(inv.phone) : ""}</div></div></div>
+    ${sc ? `<div class="small" style="margin-top:10px">${sc.months.length ? `📅 Добавлен в график: ${sc.months.map(h).join(", ")}` : "📅 В график не добавлен"}${sc.notes.length ? `<div class="muted small">${sc.notes.map(h).join("<br>")}</div>` : ""}</div>` : (inv.schedule && inv.schedule.length ? `<div class="small" style="margin-top:10px">📅 В графике: ${inv.schedule.map(h).join(", ")}</div>` : "")}</div>
+    <div class="card"><label class="l" style="margin-top:0">Ссылка-приглашение</label>
+      <div class="row"><input class="f" readonly id="ivLink" value="${h(inv.link)}"><button class="btn sm" data-act="invCopy">Скопировать</button></div>
+      <button class="btn" data-act="invShare" style="margin-top:10px">Поделиться</button>
+      ${qr ? `<div style="max-width:220px;margin:14px auto 0;border-radius:10px;overflow:hidden;border:1px solid var(--line)">${qr}</div><div class="muted small" style="text-align:center;margin-top:6px">Можно показать QR с экрана — человек наведёт камеру</div>` : ""}
+      <div class="muted small" style="margin-top:12px">Ссылка действует ${days} ${days === 1 ? "день" : days < 5 ? "дня" : "дней"} (до ${h(invDay(inv.expires))}), одна на человека. Отменить можно в списке людей, в группе «Приглашены».</div></div>`;
+  S.invCur = inv;
+}
+ACT.invCopy = async () => toast((await copyText(S.invCur.link)) ? "Ссылка скопирована" : "Не получилось скопировать");
+ACT.invShare = async () => {
+  const inv = S.invCur, text = `${inv.name}, вас приглашают в приложение бара. Откройте ссылку в Telegram — доступ откроется сразу:`;
+  if (navigator.share) { try { await navigator.share({ text, url: inv.link }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+  const url = "https://t.me/share/url?url=" + encodeURIComponent(inv.link) + "&text=" + encodeURIComponent(text);
+  if (tg && tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url);
+};
 function initials(name) {
   const p = String(name || "?").trim().split(/\s+/);
   return ((p[0] || "?")[0] + (p[1] ? p[1][0] : "")).toUpperCase();
