@@ -127,9 +127,12 @@ table.t tr.hl td { background: var(--soft); }
 .pf { color: var(--link); cursor: pointer; }
 .method { white-space: pre-wrap; }
 
-.stepper { display: flex; align-items: center; gap: 6px; }
-.stepper button { width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--soft); color: var(--accent); font-size: 18px; }
-.stepper input { width: 64px; text-align: center; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 5px; }
+.stepper { display: inline-flex; flex: none; align-items: stretch; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); }
+.stepper button { width: 36px; height: 36px; border: 0; border-radius: 0; background: var(--soft); color: var(--accent); font-size: 20px; line-height: 1; padding: 0; cursor: pointer; }
+.stepper button:active { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.stepper input { width: 56px; height: 36px; min-width: 0; box-sizing: border-box; text-align: center; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line);
+  border-radius: 0; background: transparent; color: var(--text); font: inherit; padding: 0 4px; outline: none; }
+.stepper input:focus { background: var(--soft); }
 
 .empty { text-align: center; color: var(--hint); padding: 28px 12px; }
 .empty .e { font-size: 34px; display: block; margin-bottom: 6px; }
@@ -608,6 +611,21 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
 }
 
 /* сток: четыре сегмента в ряд; подсветка поля, которое поменялось само */
-.seg.four button { padding: 7px 2px; font-size: 13px; }
+.seg.four button, .seg.three button, .seg.two button { padding: 8px 2px; font-size: 13px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* сток: строка остатка — название, степпер, ниже «сделать / не хватает» и кнопка; верхние кнопки в один ряд */
+.btns.tight { margin: 0 0 10px; }
+.btns.tight .btn { margin: 0; min-height: 42px; padding: 10px 8px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.item.stk { flex-wrap: wrap; row-gap: 8px; }
+.item.stk > .grow { flex: 1 1 0; min-width: 0; }
+.stk-full { flex: 1 0 100%; }
+.stk-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; }
+.stk-sub .btn.sm { flex: none; }
+.stk-made { display: flex; align-items: center; gap: 8px; }
+.stk-made .f { width: 96px; flex: none; }
+.stk-made .btn.sm { margin-left: auto; }
+input.f.stk-inv { width: 84px; flex: none; text-align: center; }
+.stk-un { min-width: 28px; }
+.card.soft .item.stk { padding: 0; border: 0; }
+.tke-l2 .grow { flex: 1; }
 @keyframes flashIn { 0%, 60% { background: var(--accent); color: var(--accent-text); } 100% { background: none; } }
 .tke-u.flash { animation: flashIn 1s ease-out; }
