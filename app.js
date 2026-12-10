@@ -74,6 +74,8 @@ const CFG_DEFAULT = SRV ? {
 };
 function cfg() { const c = (S.me && S.me.cfg) || {}; return { ...CFG_DEFAULT, ...c, modules: { ...CFG_DEFAULT.modules, ...(c.modules || {}) } }; }
 const mod = k => cfg().modules[k] !== false;
+/** Право на правку (делегирование админки по таблице прав): владелец — всегда, остальным — по S.me.perms. */
+const canEd = k => !!(S.me && (S.me.is_owner || (S.me.perms && S.me.perms[k])));
 /** Как называть гостевую роль коротко («В ВИП») и во множественном числе («ВИП-гости»). */
 const guestShort = () => cfg().guest_role === "ВИП-гость" ? "ВИП" : "гости";
 const guestPlural = () => cfg().guest_role === "ВИП-гость" ? "ВИП-гости" : cfg().guest_role;
@@ -659,7 +661,7 @@ ACT.calendar = async (ds, el) => {
 async function loadTK() {
   if (!S.tk) S.tk = await api("tk");
   // владелец: данные для правки (с номерами строк); ошибка («правится в таблице») — кнопок правки нет
-  if (S.me.is_owner && S.tkAdm === undefined) S.tkAdm = await api("admin_tk").catch(() => false);
+  if (canEd("edit_tk") && S.tkAdm === undefined) S.tkAdm = await api("admin_tk").catch(() => false);
   return S.tk;
 }
 async function renderTK() {
@@ -1148,7 +1150,7 @@ function drawStock() {
   const seg = (m, t) => `<button data-act="stockMode" data-a="${m}" class="${st.mode === m ? "on" : ""}">${t}</button>`;
   const segs = venue ? seg("buy", `Заказать · ${stkCnt("buy")}`) + (edit ? seg("inv", "Инвентаризация") : "") + seg("all", "Весь сток")
     : seg("make", `Сделать · ${stkCnt("make")}`) + seg("buy", `Заказать · ${stkCnt("buy")}`) + (edit ? seg("inv", "Инвентаризация") : "") + seg("all", "Весь сток");
-  let html = `${S.me.is_owner ? `<div class="btns tight"><button class="btn ghost" data-act="open" data-s="orders">🧾 Собрать заказ</button>
+  let html = `${canEd("edit_stock") ? `<div class="btns tight"><button class="btn ghost" data-act="open" data-s="orders">🧾 Собрать заказ</button>
       ${edit ? '<button class="btn ghost" data-act="stockEdit">✎ Править список</button>' : ""}</div>` : ""}
     <div class="seg ${venue ? (edit ? "three" : "two") : "four"}">${segs}</div>
     ${edit ? '<div class="muted small" id="stkStat" style="margin:0 4px 8px;min-height:1.2em"></div>' : ""}`;
@@ -1731,6 +1733,12 @@ function renderMore() {
     mod("tk") && tile("tk", "🍸", "Тех. карты", "поиск, ПФ, батч"),
     mod("stock") && tile("stock", "📦", "Сток", "остатки, заказ"),
     mod("guestshift") && tile("guest", "🎪", "Гостевая смена", "заказ и Excel")]);
+  if (S.me.is_manager && !S.me.is_owner) html += group("Управление", [  // делегированная правка: только то, что владелец разрешил роли
+    canEd("edit_menu") && mod("menu") && tile("mgMenu", "🍽", "Меню", "позиции бара и кухни"),
+    canEd("edit_tk") && mod("tk") && tile("mgTk", "📋", "Техкарты", "рецепты и заготовки"),
+    canEd("edit_stock") && mod("stock") && tile("mgStock", "📦", "Сток", "список и заказ"),
+    canEd("edit_sched") && mod("schedule") && tile("mgSched", "🗓", "График", "править смены"),
+    canEd("edit_staff") && tile("mgStaff", "👥", "Сотрудники", "доступ, роли, приглашения")]);
   html += group("Моё", [
     S.me.can_hours && mod("hours") && tile("myhours", "🕒", "Мои часы", "смены по дням"),
     S.me.can_waiter && mod("waiters") && tile("waiter", "💵", "Смены и чаевые", "деньги за месяц"),
@@ -1754,7 +1762,8 @@ ACT.theme = ds => {
   applyTheme(THEME, true);
   renderMore();
 };
-ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, dev: renderDev, schedfill: renderAdminSchedfill, admin: renderAdmin, profile: renderProfile, web: renderWeb }[ds.s]);
+ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, dev: renderDev, schedfill: renderAdminSchedfill, admin: renderAdmin, profile: renderProfile, web: renderWeb,
+  mgMenu: renderAdminMenu, mgTk: renderAdminTk, mgStock: renderStock, mgSched: renderSchedEd, mgStaff: () => renderAdminList("users") }[ds.s]);
 
 // ---------- в разработке: то, что пока пробует только владелец ----------
 const quizBeta = () => S.me.quiz_beta !== false;
@@ -3429,7 +3438,9 @@ async function renderInviteForm() {
   setHead("Новый сотрудник", "приглашение по ссылке");
   loading();
   let roles = [];
-  try {
+  if (!S.me.is_owner) {  // ставки назначает только владелец: роли берём из списка приглашений
+    try { roles = (await api("admin_invites")).roles.map(r => ({ role: r, rate: 0, coef: 1 })); } catch (e) { return fail(e); }
+  } else try {
     const p = await api("admin_pay");
     roles = p.roles.map(r => ({ role: r.role, rate: r.rate_set ? r.rate : 0, coef: r.coef }));
   } catch (e) {
@@ -3441,15 +3452,16 @@ async function renderInviteForm() {
     <label class="l">Роль</label><select class="f" id="ivRole">${roles.map(r => `<option>${h(r.role)}</option>`).join("")}</select>
     <label class="l">Телефон <span class="muted small">(для графика, не обязательно)</span></label><input class="f" id="ivPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="+7 900 000-00-00">
     <label class="l">Имя в таблице чаевых</label><input class="f" id="ivTips" autocomplete="off" maxlength="80" placeholder="как в таблице">
-    <div class="row" style="margin-top:10px;gap:10px"><div class="grow"><label class="l" style="margin-top:0">Ставка, ₽/ч</label><input class="f num" id="ivRate" type="number" inputmode="decimal" min="0" step="10"></div>
+    ${S.me.is_owner ? `<div class="row" style="margin-top:10px;gap:10px"><div class="grow"><label class="l" style="margin-top:0">Ставка, ₽/ч</label><input class="f num" id="ivRate" type="number" inputmode="decimal" min="0" step="10"></div>
       <div class="grow"><label class="l" style="margin-top:0">Коэффициент</label><input class="f num" id="ivCoef" type="number" inputmode="decimal" min="0" max="10" step="0.1"></div></div>
-    <div class="muted small" id="ivHint" style="margin-top:4px"></div>
+    <div class="muted small" id="ivHint" style="margin-top:4px"></div>` : ""}
     <div class="row between" style="margin-top:14px"><div class="grow"><div class="t">Сразу добавить в график</div><div class="muted small">Текущий месяц и следующий, если лист уже есть</div></div>
       <label class="switch"><input type="checkbox" id="ivSched" checked><span></span></label></div>
     <button class="btn" data-act="invCreate" style="margin-top:14px">Создать приглашение</button></div>
     <div class="muted small" style="text-align:center">Ссылку отправьте человеку — он откроет её в Telegram, и доступ откроется сам, без заявки.</div>`;
   const hint = () => {
     const r = roles.find(x => x.role === $("#ivRole").value) || {};
+    if (!$("#ivRate")) return;
     $("#ivRate").placeholder = r.rate ? "по роли: " + r.rate : "по роли";
     $("#ivCoef").placeholder = "по роли: " + (r.coef ?? 1);
     $("#ivHint").textContent = `Пустые поля — как у роли «${r.role || ""}»: ставка ${r.rate ? r.rate + " ₽/ч" : "не задана"}, коэффициент ${r.coef ?? 1}.`;
@@ -3464,7 +3476,8 @@ ACT.invCreate = async (ds, el) => {
   if (!name) { toast("Впишите имя"); $("#ivName").focus(); return; }
   el.disabled = true;
   const body = { name, role: $("#ivRole").value, phone: $("#ivPhone").value.trim(), tips_name: $("#ivTips").value.trim(),
-    rate: $("#ivRate").value.trim(), coef: $("#ivCoef").value.trim(), add_to_schedule: $("#ivSched").checked };
+    add_to_schedule: $("#ivSched").checked };
+  if ($("#ivRate")) { body.rate = $("#ivRate").value.trim(); body.coef = $("#ivCoef").value.trim(); }
   try {
     const r = await api("admin_invite_create", body);
     S.invs = [r.invite].concat((S.invs || []).filter(x => x.code !== r.invite.code));
@@ -3553,6 +3566,42 @@ function renderAdminData() {
  * Настройки заведения кнопками и полями — пишутся в лист «Настройки». Изменения копятся в черновике
  * и уходят одной кнопкой «Сохранить»; уйти назад без сохранения — черновик пропадёт.
  */
+// ---------- «Права»: таблица ролей × права (только владелец; у заведений) ----------
+ACT.stPerms = () => push(renderAdminPerms);
+async function renderAdminPerms() {
+  setHead("Права", "по ролям");
+  loading();
+  try { S.pm = await api("admin_perms"); } catch (e) { return fail(e); }
+  drawAdminPerms();
+}
+function drawAdminPerms() {
+  const pm = S.pm, groups = pm.groups.map(g => ({ ...g, keys: pm.keys.filter(k => k.group === g.key) })).filter(g => g.keys.length);
+  const sw = (r, k) => `<label class="switch"><input type="checkbox" data-pmr="${h(r)}" data-pmk="${k}" ${pm.table[r] && pm.table[r][k] ? "checked" : ""}><span></span></label>`;
+  const table = `<div class="card pm-wide"><div class="pm-scroll"><table class="t pm-t"><tr><th rowspan="2">Роль</th>${groups.map(g => `<th class="pm-g" colspan="${g.keys.length}">${h(g.title)}</th>`).join("")}</tr>
+    <tr>${groups.flatMap(g => g.keys).map(k => `<th class="pm-k">${h(k.title)}</th>`).join("")}</tr>
+    ${pm.roles.map(r => `<tr><td><b>${h(r)}</b></td>${groups.flatMap(g => g.keys).map(k => `<td class="pm-c">${sw(r, k.key)}</td>`).join("")}</tr>`).join("")}</table></div></div>`;
+  const cards = `<div class="pm-cards">${pm.roles.map(r => `<div class="card"><h2>${h(r)}</h2>${groups.map(g => `<div class="mgroup">${h(g.title)}</div>
+    <div class="list" style="margin:0">${g.keys.map(k => `<div class="item"><div class="grow t">${h(k.title)}</div>${sw(r, k.key)}</div>`).join("")}</div>`).join("")}</div>`).join("")}</div>`;
+  view.innerHTML = `<div class="muted small" style="margin:0 4px 10px">«Видит» — что открывается роли в приложении. «Может править» — какие экраны админки роль получает в «Ещё → Управление». Деньги, настройки и права остаются только у владельца. Исключения для одного человека — в его карточке.</div>${table}${cards}`;
+  view.querySelectorAll("input[data-pmr]").forEach(inp => inp.addEventListener("change", () => pmSetRole(inp.dataset.pmr, inp.dataset.pmk, inp.checked)));
+}
+S.pmPend = 0;
+async function pmSetRole(role, key, val) {
+  const pm = S.pm, was = !!(pm.table[role] && pm.table[role][key]);
+  pm.table[role] = pm.table[role] || {};
+  if (val) pm.table[role][key] = true; else delete pm.table[role][key];
+  const sync = v => view.querySelectorAll("input[data-pmr]").forEach(x => { if (x.dataset.pmr === role && x.dataset.pmk === key) x.checked = v; });
+  sync(val); S.pmPend++;
+  try {
+    const r = await api("admin_perms_save", { role, key, value: val });
+    if (--S.pmPend === 0) S.pm = r;
+    toast("Сохранено");
+  } catch (e) {
+    S.pmPend--;
+    if (was) pm.table[role][key] = true; else delete pm.table[role][key];
+    sync(was); toast(e.message);
+  }
+}
 async function renderAdminSettings() {
   setHead("Настройки бара");
   if (!S.st) loading();
@@ -3597,7 +3646,9 @@ function drawAdminSettings() {
       ${d.sheet_url ? `<div class="item tap chev" data-act="link" data-url="${h(d.sheet_url)}"><div class="grow"><div class="t">⚙️ Лист «Настройки»</div><div class="s">Все настройки списком — для тонкой правки</div></div></div>` : ""}</div>
     ${d.can_look ? `<button class="btn ghost" data-act="stLook">🎨 Оформить таблицы заново</button><div class="muted small" style="margin-top:6px">Цвета, подсказки в заголовках и лист «Как заполнять». Данные не меняются.</div>` : ""}</div>` : "";
   const warn = d.warnings && d.warnings.length ? `<div class="card"><h2>Проверьте</h2>${d.warnings.map(w => `<div class="small">⚠️ ${h(w)}</div>`).join("")}</div>` : "";
-  view.innerHTML = `${warn}${group(d.groups[0])}${mods}${d.groups.slice(1).map(group).join("")}${tables}
+  const perms = d.perms ? `<div class="card" style="padding:0"><div class="item tap chev" data-act="stPerms"><div class="grow"><div class="t">🔑 Права</div>
+    <div class="s">Что видит и что может править каждая роль</div></div></div></div>` : "";
+  view.innerHTML = `${warn}${perms}${group(d.groups[0])}${mods}${d.groups.slice(1).map(group).join("")}${tables}
     <div style="height:64px"></div>
     <div class="savebar ${dirty ? "on" : ""}"><button class="btn" data-act="stSave">Сохранить изменения${dirty ? ` (${dirty})` : ""}</button></div>`;
   view.querySelectorAll("[data-st]").forEach(inp => inp.addEventListener("input", () => {
@@ -3925,7 +3976,7 @@ function drawAdminUser(p) {
     <div class="grow"><h3>${h(u.name || "Без имени")}</h3><div class="muted small">${u.username ? "@" + h(u.username) + " · " : ""}${status}</div></div></div>
     ${u.fired ? `<div class="card"><div class="muted small">Последняя роль: ${h(u.fired_role || u.role || "—")}. Ставка и имена в таблицах сохранены. «Вернуть» откроет доступ с этой ролью; в график человека добавьте сами («График → 👥 Люди»).</div>
       <div class="btns" style="margin-top:10px"><button class="btn" data-act="aUnfire" data-id="${u.id}">Вернуть</button>
-      <button class="btn danger" data-act="aUserDel" data-id="${u.id}">Удалить навсегда</button></div></div>` : ""}
+      ${S.me.is_owner ? `<button class="btn danger" data-act="aUserDel" data-id="${u.id}">Удалить навсегда</button>` : ""}</div></div>` : ""}
     ${u.owner || u.fired ? "" : `<div class="btns" style="margin-bottom:10px">${u.status === "approved"
       ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Закрыть доступ</button>${canFire(u) ? `<button class="btn ghost fire" data-act="aFire" data-id="${u.id}">Уволить</button>` : ""}`
       : `<button class="btn" data-act="aUser" data-id="${u.id}" data-ok="1">${u.status === "pending" ? "Пустить" : isVisitorRow(u) ? (cfg().guest_role === "ВИП-гость" ? "Сделать ВИП-гостем" : `Сделать: ${h(cfg().guest_role)}`) : "Открыть доступ"}</button>
@@ -3943,10 +3994,12 @@ function drawAdminUser(p) {
       <input class="f num" id="uRate" type="number" inputmode="numeric" min="0" step="10" value="${p.rate.personal ? p.rate.rate : ""}" placeholder="по роли: ${p.rate.role_rate || 0}">
       <div class="muted small" style="margin-top:4px">Пусто — ставка роли (Админ → Деньги → Ставка за час). Сейчас считает деньги официантов.</div>` : ""}
       <button class="btn" data-act="aSaveUser" data-id="${u.id}">Сохранить</button></div>
-    ${!u.owner && u.status === "approved" ? `<div class="card row between"><div class="grow"><div class="t">💻 Вход с компьютера</div>
+    ${S.me.is_owner && !u.owner && u.status === "approved" ? `<div class="card row between"><div class="grow"><div class="t">💻 Вход с компьютера</div>
       <div class="muted small">Сможет открыть приложение в браузере через бота. Выключите — его входы на компьютерах закроются сразу.</div></div>
       <label class="switch"><input type="checkbox" id="uWeb" data-id="${u.id}" ${u.web ? "checked" : ""}><span></span></label></div>` : ""}
-    ${tsCard(p, u)}`;
+    ${S.me.is_owner ? tsCard(p, u) : ""}
+    ${S.me.is_owner && !u.owner && !u.fired && u.status === "approved" && !isVipRole(u.role) ? '<div id="uPerms"></div>' : ""}`;
+  if ($("#uPerms")) loadUserPerms(u);
   const w = $("#uWeb");
   if (w) w.addEventListener("change", async () => {
     try {
@@ -4032,6 +4085,35 @@ ACT.aUserDel = async (ds, el) => {
     if (S.adm) { S.adm.users = S.adm.users.filter(x => x.id !== id); LS.set("adm", S.adm); }
     toast("Удалён"); back();
   } catch (e) { toast(e.message); el.disabled = false; }
+};
+/** Карточка человека (владелец): права «как у роли» или исключение — да / нет. */
+async function loadUserPerms(u) {
+  S.pmUser = u;
+  try { S.pm = await api("admin_perms"); } catch (e) { const b = $("#uPerms"); if (b) b.innerHTML = ""; return; }  // у Bus таблицы нет
+  drawUserPerms();
+}
+function drawUserPerms() {
+  const box = $("#uPerms"), u = S.pmUser, pm = S.pm;
+  if (!box || !u || !pm) return;
+  const base = pm.table[u.role] || {}, ov = pm.users[String(u.id)] || {}, n = Object.keys(ov).length;
+  const row = k => { const st = k.key in ov ? (ov[k.key] ? "1" : "0") : "";
+    return `<div class="pm-u"><div class="grow"><div class="t">${h(k.title)}</div><div class="muted small">у роли: ${base[k.key] ? "да" : "нет"}</div></div>
+      <div class="seg pm-seg">${[["", "Как у роли"], ["1", "Да"], ["0", "Нет"]].map(([v, t]) => `<button data-act="uPerm" data-id="${u.id}" data-k="${k.key}" data-v="${v}" class="${st === v ? "on" : ""}">${t}</button>`).join("")}</div></div>`; };
+  box.innerHTML = `<div class="card"><h2>🔑 Права: как у роли${n ? ` · исключения: ${n}` : ""}</h2>
+    <div class="muted small" style="margin-bottom:6px">${u.role ? `Роль «${h(u.role)}».` : "Роль не назначена."} «Да» и «Нет» — только для этого человека, поверх роли. Меняется сразу.</div>
+    ${pm.groups.map(g => { const ks = pm.keys.filter(k => k.group === g.key); return ks.length ? `<div class="mgroup">${h(g.title)}</div>${ks.map(row).join("")}` : ""; }).join("")}</div>`;
+}
+ACT.uPerm = async ds => {
+  const pm = S.pm, id = String(ds.id), key = ds.k, val = ds.v === "" ? null : ds.v === "1";
+  const cur = () => pm.users[id] || {}, prev = key in cur() ? cur()[key] : null;
+  const put = v => { const o = { ...cur() }; if (v === null) delete o[key]; else o[key] = v; if (Object.keys(o).length) pm.users[id] = o; else delete pm.users[id]; };
+  put(val); drawUserPerms(); S.pmPend++;
+  try {
+    const r = await api("admin_perms_save", { user_id: Number(id), key, value: val });
+    if (--S.pmPend === 0) S.pm = r;
+    toast("Сохранено");
+  } catch (e) { S.pmPend--; put(prev); toast(e.message); }
+  drawUserPerms();
 };
 function tsCard(p, u) {
   if (!p.can_hours && !p.timesheet) return "";
