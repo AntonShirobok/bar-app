@@ -1578,7 +1578,10 @@ async function renderSchedEd() {
   if (!se.y) { const t = dt(S.me.today); se.y = t.getFullYear(); se.m = t.getMonth() + 1; }
   if (!se.d || se.d.year !== se.y || se.d.month !== se.m) loading();
   if (se.d && se.d.year === se.y && se.d.month === se.m && se.q.size) return drawSchedEd();  // вернулись с другого экрана, а правки ещё уходят
-  try { se.d = await api("admin_sched", { year: se.y, month: se.m }); } catch (e) { return fail(e); }
+  try {
+    const [dd, rr] = await Promise.all([api("admin_sched", { year: se.y, month: se.m }), api("admin_sched_rules", { year: se.y, month: se.m }).catch(() => null)]);
+    se.d = dd; se.rules = rr;  // правил нет (не прочитались) — просто без счёта «нужно/стоит»
+  } catch (e) { return fail(e); }
   seReapply();
   drawSchedEd();
 }
@@ -1605,7 +1608,7 @@ function drawSchedEd() {
   view.innerHTML = nav + `<div class="seg"><button data-act="seView" data-v="days" class="${se.view === "days" ? "on" : ""}">По дням</button>
       <button data-act="seView" data-v="table" class="${se.view === "table" ? "on" : ""}">Таблица</button></div>
     <div class="row between small" style="margin:0 4px 8px;gap:8px;flex-wrap:wrap">
-      <span class="row" style="gap:6px"><button class="btn ghost sm" data-act="sePeople">👥 Люди</button><button class="btn ghost sm" data-act="sePresets">⏱ Шаблоны</button>
+      <span class="row" style="gap:6px"><button class="btn ghost sm" data-act="sePeople">👥 Люди</button><button class="btn ghost sm" data-act="sePresets">⏱ Шаблоны</button><button class="btn ghost sm" data-act="seRules">📋 Правила</button>
         ${se.view === "table" ? `<button class="btn ${se.pick ? "" : "ghost"} sm" data-act="sePickMode">${se.pick ? "Готово" : "Выделить"}</button>` : ""}</span>
       <span class="muted" id="seStat">${h(se.stat || "")}</span></div>
     ${se.view === "table" ? seTable(d, se) : seDays(d, se)}
@@ -1631,6 +1634,7 @@ function seTable(d, se) {
   let body = "";
   for (const sc of d.sections) {
     body += `<tr class="sesec"><th class="sename">${h(sc.name)}</th><td colspan="${d.days}"></td></tr>`;
+    const sum = seSumRow(d, sc, td);
     for (const p of sc.people) {
       body += `<tr><th class="sename" ${se.pick ? `data-act="seRowHead" data-row="${p.row}"` : ""}>${h(p.free ? "· " + p.name : p.name)}</th>`;
       for (let i = 1; i <= d.days; i++) {
@@ -1640,9 +1644,51 @@ function seTable(d, se) {
       }
       body += `</tr>`;
     }
+    body += sum;
   }
   return `<div class="sewrap"><table class="setbl"><thead>${head}</thead><tbody>${body}</tbody></table></div>
     <div class="muted small" style="margin:6px 4px 0">${se.pick ? "Нажимай на клетки, имена и числа — выделение. Потом «Смена…» или «Выходной»." : "Нажми на клетку — выбрать смену. Долгое нажатие — выделить несколько."}</div>`;
+}
+// --- «нужно / стоит» по правилам графика (se.rules из admin_sched_rules) ---
+const SE_WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+/** Название раздела для сравнения с правилами — так же, как в автозаполнении. */
+const srKey = s => seNorm(s).replace(/[^a-zа-я0-9 ]/g, "");
+function seShiftKey(s) {
+  const m = /^(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})$/.exec(String(s || "").trim());
+  return m ? `${sePad(+m[1])}:${m[2]}-${sePad(+m[3])}:${m[4]}` : seNorm(s).replace(/\s+/g, "");
+}
+/** Сколько человек нужно разделу в этот день: сумма по сменам, особые даты заменяют; null — правил для раздела нет. */
+function seNeed(secName, day) {
+  const r = S.se.rules, d = S.se.d;
+  if (!r || !d) return null;
+  const key = srKey(secName), w = SE_WD.indexOf(d.wd[day - 1]);
+  const list = r.shifts.filter(x => srKey(x.section) === key).map(x => ({ shift: x.shift, need: x.need[w] || 0 }));
+  let any = list.length > 0;
+  (r.special || []).forEach(sp => {
+    if (sp.d !== day || sp.m !== d.month || (sp.y && sp.y !== d.year) || srKey(sp.section) !== key) return;
+    any = true;
+    const hit = list.find(x => seShiftKey(x.shift) === seShiftKey(sp.shift));
+    if (hit) hit.need = sp.need; else list.push({ shift: sp.shift, need: sp.need });
+  });
+  return any ? list.reduce((a, x) => a + x.need, 0) : null;
+}
+function seCover(sc, day) {
+  const need = seNeed(sc.name, day);
+  return need === null ? null : { need, have: sc.people.filter(p => !seIsOff(p.shifts[day])).length };
+}
+function seCovHtml(c) {
+  const cls = c.have < c.need ? "low" : c.have > c.need ? "over" : "";
+  return `<span class="secov ${cls}" title="стоит ${c.have}, нужно ${c.need}">${c.have}/${c.need}</span>`;
+}
+/** Строка-итог под разделом в таблице: «стоит/нужно» по дням. Нет правил у раздела — пусто. */
+function seSumRow(d, sc, td) {
+  let cells = "", any = false;
+  for (let i = 1; i <= d.days; i++) {
+    const c = seCover(sc, i);
+    if (c && (c.need || c.have)) { any = true; cells += `<td class="${i === td ? "td" : ""}">${seCovHtml(c)}</td>`; }
+    else cells += `<td class="${i === td ? "td" : ""}"></td>`;
+  }
+  return any ? `<tr class="sesum"><th class="sename" title="стоит / нужно по правилам">стоит / нужно</th>${cells}</tr>` : "";
 }
 function seTodayDay(d) { const t = dt(S.me.today); return t.getFullYear() === d.year && t.getMonth() + 1 === d.month ? t.getDate() : 0; }
 
@@ -1659,7 +1705,8 @@ function seDays(d, se) {
   for (const sc of d.sections) {
     if (!sc.people.length) continue;
     const n = sc.people.filter(p => !seIsOff(p.shifts[day])).length;
-    html += `<div class="muted small" style="margin-top:10px">${h(sc.name)} · ${n} на смене</div><div class="list">`;
+    const cov = seCover(sc, day);
+    html += `<div class="muted small" style="margin-top:10px">${h(sc.name)} · ${n} на смене${cov ? ` · по правилам ${seCovHtml(cov)}` : ""}</div><div class="list">`;
     for (const p of sc.people) {
       const v = p.shifts[day] || "", off = seIsOff(v);
       html += `<div class="item tap" data-act="seCell" data-row="${p.row}" data-day="${day}"><div class="grow"><div class="t">${h(p.name)}</div></div>
@@ -1862,10 +1909,26 @@ function renderSchedPeople() {
       <div class="list" style="margin-top:6px">${sc.people.length ? sc.people.map(p => `<div class="item tap chev" data-act="sePerson" data-row="${p.row}">
         <div class="grow"><div class="t">${h(p.name)}</div><div class="s">${p.free ? "строка раздела со сменами" : p.phone ? h(p.phone) : "без телефона"}</div></div></div>`).join("")
         : `<div class="muted small" style="padding:8px 14px">Раздел пустой</div>`}</div></div>`).join("")
+    + (() => {
+      const miss = (d.roles || []).filter(r => !r.section);
+      return miss.length ? `<div class="card"><h3 style="margin:0 0 2px">Позиции без раздела в графике</h3>
+        <div class="muted small" style="margin-bottom:8px">Роли сотрудников, для которых в листе этого месяца ещё нет раздела.</div>
+        <div class="sechips">${miss.map(r => `<button class="btn ghost sm" data-act="seRoleSec" data-role="${h(r.role)}">＋ ${h(seRoleSecName(r.role))}</button>`).join("")}</div></div>` : "";
+    })()
     + `<button class="btn ghost" data-act="seAddSec">＋ Раздел</button>
     <div class="muted small" style="margin:8px 4px">Люди добавляются в лист этого месяца. В следующий месяц они переедут, когда создашь лист кнопкой «Создать лист».</div>`;
 }
 ACT.sePeople = () => push(renderSchedPeople);
+/** Название раздела для роли — как на сервере (schedRoleSectionName_). */
+function seRoleSecName(role) {
+  const t = String(role || "").trim();
+  const u = t.charAt(0).toUpperCase() + t.slice(1);
+  return /(ер|ор|ант|мен)$/i.test(u) ? u + "ы" : u;
+}
+ACT.seRoleSec = async (ds, el) => {
+  const r = await seCall({ op: "add_section", name: seRoleSecName(ds.role) }, el);
+  if (r) { toast("Раздел добавлен"); renderSchedPeople(); }
+};
 ACT.sePerson = ds => {
   const row = Number(ds.row), p = sePersonAt(row), sc = S.se.d.sections.find(x => x.people.some(q => q.row === row));
   if (!p) return toast("График изменился — обнови экран");
@@ -1886,6 +1949,8 @@ function renderSchedPerson() {
   view.innerHTML = `<div class="card">
     ${users.length ? `<label class="l" for="spUser">Сотрудник из приложения</label>
       <select class="f" id="spUser"><option value="">— выбрать или впиши имя ниже —</option>${users.map((u, i) => `<option value="${i}">${h(u.name)}${u.role ? " · " + h(u.role) : ""}</option>`).join("")}</select>` : ""}
+    ${sp.row ? "" : `<label class="l" for="spSec">Раздел</label>
+      <select class="f" id="spSec">${d.sections.map(s => `<option value="${s.row}" ${s.row === sp.sec ? "selected" : ""}>${h(s.name)}</option>`).join("")}</select>`}
     <label class="l" for="spName">Имя в графике</label>
     <input class="f" id="spName" maxlength="80" autocomplete="off" placeholder="Фамилия Имя" value="${h(sp.v.name)}">
     ${sp.free ? "" : `<label class="l" for="spPhone">Телефон (можно не указывать)</label>
@@ -1898,15 +1963,31 @@ function renderSchedPerson() {
   const sel = $("#spUser");
   if (sel) sel.addEventListener("change", () => {
     const u = users[Number(sel.value)];
-    if (u) $("#spName").value = u.name;
+    if (!u) return;
+    $("#spName").value = u.name;
+    // раздел по умолчанию — по роли сотрудника; раздела нет — создадим при сохранении
+    const ss = $("#spSec"), r = u.role && (d.roles || []).find(x => seNorm(x.role) === seNorm(u.role));
+    if (ss && r) {
+      const old = ss.querySelector('option[value="role"]'); if (old) old.remove();
+      const own = r.section && d.sections.find(x => x.name === r.section);
+      if (own) ss.value = String(own.row);
+      else { const o = document.createElement("option"); o.value = "role"; o.textContent = `${seRoleSecName(u.role)} (новый раздел)`; ss.appendChild(o); ss.value = "role"; }
+    }
+    sp.userId = u.id;
   });
 }
 const normN = s => String(s || "").trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
 ACT.spSave = async (ds, el) => {
   const sp = S.sp, name = $("#spName").value.trim(), phone = $("#spPhone") ? $("#spPhone").value.trim() : undefined;
   if (!name) return toast("Впиши имя");
-  const r = await seCall(sp.row ? { op: "rename_person", row: sp.row, was: sp.was, name, ...(phone !== undefined ? { phone } : {}) }
-    : { op: "add_person", section_row: sp.sec, section_name: sp.secName, name, phone: phone || "" }, el);
+  let body;
+  if (sp.row) body = { op: "rename_person", row: sp.row, was: sp.was, name, ...(phone !== undefined ? { phone } : {}) };
+  else {
+    const v = $("#spSec") ? $("#spSec").value : String(sp.sec), sc = seSecAt(Number(v));
+    body = v === "role" && sp.userId ? { op: "add_person", user_id: sp.userId, name, phone: phone || "" }  // раздела роли ещё нет — создаст сервер
+      : { op: "add_person", section_row: sc ? sc.row : sp.sec, section_name: sc ? sc.name : sp.secName, name, phone: phone || "" };
+  }
+  const r = await seCall(body, el);
   if (r) { toast("Сохранено"); back(); }
 };
 ACT.spDel = async (ds, el) => {
@@ -1949,6 +2030,141 @@ ACT.ssDel = async (ds, el) => {
   if (!(await confirmBox(`Удалить раздел «${ss.was}»?`))) return;
   const r = await seCall({ op: "delete_section", row: ss.row, was: ss.was }, el);
   if (r) { toast("Удалено"); back(); }
+};
+
+// --- правила графика («📋 Правила») ---
+// Лист «Правила графика» целиком: по карточке на раздел (смены × дни недели), особые даты, лимиты. Сохраняется одной кнопкой.
+const SR_OWN = "__own__";
+const srDate = x => `${sePad(x.d)}.${sePad(x.m)}${x.y ? "." + x.y : ""}`;
+ACT.seRules = async () => {
+  const se = S.se;
+  await seIdle();
+  loading();
+  let r;
+  try { r = await api("admin_sched_rules", { year: se.y, month: se.m }); } catch (e) { return fail(e); }
+  se.rules = r;
+  const secs = (r.sections || []).slice();
+  [...r.shifts, ...r.special].forEach(x => { if (!secs.some(n => srKey(n) === srKey(x.section))) secs.push(x.section); });
+  S.sr = { secs, graph: r.sections || [], presets: r.presets_by_section || {}, errors: r.errors || [],
+    shifts: r.shifts.map(x => ({ section: x.section, shift: x.shift, need: x.need.slice(), allowOff: !!x.allowOff, own: false })),
+    special: r.special.map(x => ({ date: srDate(x), section: x.section, shift: x.shift, need: x.need, allowOff: x.allowOff })),
+    limits: { run: r.limits.run, week: r.limits.week } };
+  push(renderSchedRules);
+};
+function srPresets(sec) {
+  const sr = S.sr, key = srKey(sec), out = [];
+  const g = Object.keys(sr.presets).find(k => srKey(k) === key);
+  (g ? sr.presets[g] : []).forEach(v => out.push(v));
+  sr.shifts.forEach(x => { if (srKey(x.section) === key && x.shift && !out.some(v => seShiftKey(v) === seShiftKey(x.shift))) out.push(x.shift); });
+  return out;
+}
+/** Что сейчас введено на экране — в S.sr (перед перерисовкой и сохранением). */
+function srSync() {
+  const sr = S.sr;
+  if (!sr || !$("#srBox")) return;
+  document.querySelectorAll(".srrow").forEach(row => {
+    const x = sr.shifts[Number(row.dataset.i)];
+    if (!x) return;
+    const sel = row.querySelector(".srsh"), own = row.querySelector(".srown");
+    x.own = sel.value === SR_OWN;
+    x.shift = x.own ? own.value.trim() : sel.value;
+    row.querySelectorAll(".srn").forEach(inp => { x.need[Number(inp.dataset.w)] = inp.value; });
+    x.allowOff = row.querySelector(".sroff").checked;
+  });
+  document.querySelectorAll(".srsp").forEach(row => {
+    const x = sr.special[Number(row.dataset.i)];
+    if (!x) return;
+    x.date = row.querySelector(".srdt").value.trim(); x.section = row.querySelector(".srsc").value;
+    x.shift = row.querySelector(".srshi").value.trim(); x.need = row.querySelector(".srnn").value;
+    const o = row.querySelector(".srof").value; x.allowOff = o === "" ? null : o === "1";
+  });
+  if ($("#srRun")) { sr.limits.run = $("#srRun").value; sr.limits.week = $("#srWeek").value; }
+}
+function renderSchedRules() {
+  const sr = S.sr;
+  setHead("Правила графика", "сколько человек на смене");
+  const noGraph = n => !sr.graph.some(g => srKey(g) === srKey(n));
+  const wdHead = `<div class="srwd">${SE_WD.map(w => `<small class="${seWeekend(w) ? "we" : ""}">${w}</small>`).join("")}</div>`;
+  const shiftRow = (x, i) => {
+    const list = srPresets(x.section), own = x.own || !x.shift;
+    return `<div class="srrow" data-i="${i}"><div class="row" style="gap:6px">
+      <select class="f srsh" data-i="${i}">${list.map(v => `<option value="${h(v)}" ${!own && seShiftKey(v) === seShiftKey(x.shift) ? "selected" : ""}>${h(v)}</option>`).join("")}
+        <option value="${SR_OWN}" ${own ? "selected" : ""}>✎ своя…</option></select>
+      <input class="f srown" maxlength="40" autocomplete="off" placeholder="15:00-01:00" value="${h(x.shift)}" style="${own ? "" : "display:none"}">
+      <button class="btn ghost sm" data-act="srDel" data-i="${i}" aria-label="Убрать смену">✕</button></div>
+      <div class="srwd">${x.need.map((n, w) => `<input class="f srn" type="number" inputmode="numeric" min="0" max="20" data-w="${w}" value="${h(n)}" aria-label="${SE_WD[w]}">`).join("")}</div>
+      <label class="row small" style="gap:8px;margin-top:6px"><input type="checkbox" class="sroff" ${x.allowOff ? "checked" : ""}> Давать выходной при нехватке</label></div>`;
+  };
+  const card = name => {
+    const rows = sr.shifts.map((x, i) => srKey(x.section) === srKey(name) ? shiftRow(x, i) : "").join("");
+    return `<div class="card"><h3 style="margin:0 0 2px">${h(name)}</h3>
+      ${noGraph(name) ? `<div class="small" style="color:var(--warn);margin-bottom:6px">В графике этого месяца такого раздела нет</div>` : ""}
+      ${rows ? wdHead + rows : `<div class="muted small" style="margin:4px 0 8px">Смен нет — раздел не заполняется автоматически.</div>`}
+      <button class="btn ghost sm" data-act="srAdd" data-sec="${h(name)}">＋ Смена</button></div>`;
+  };
+  const allSecs = sr.secs;
+  const spRow = (x, i) => {
+    const secs = allSecs.some(n => n === x.section) ? allSecs : allSecs.concat([x.section]);
+    return `<div class="srsp" data-i="${i}"><div class="row" style="gap:6px">
+      <input class="f srdt" maxlength="10" autocomplete="off" placeholder="31.12" value="${h(x.date)}" style="width:92px;flex:none">
+      <select class="f srsc">${secs.map(n => `<option ${n === x.section ? "selected" : ""}>${h(n)}</option>`).join("")}</select>
+      <button class="btn ghost sm" data-act="srSpDel" data-i="${i}" aria-label="Убрать">✕</button></div>
+      <div class="row" style="gap:6px;margin-top:6px"><input class="f srshi" maxlength="40" autocomplete="off" list="srDl${i}" placeholder="Смена" value="${h(x.shift)}">
+        <datalist id="srDl${i}">${srPresets(x.section).map(v => `<option value="${h(v)}">`).join("")}</datalist>
+        <input class="f srnn" type="number" inputmode="numeric" min="0" max="20" value="${h(x.need)}" style="width:64px;flex:none" aria-label="Сколько человек">
+        <select class="f srof" style="width:auto;flex:none"><option value="" ${x.allowOff === null ? "selected" : ""}>выходной: как у смены</option>
+          <option value="1" ${x.allowOff === true ? "selected" : ""}>выходной: да</option><option value="0" ${x.allowOff === false ? "selected" : ""}>выходной: нет</option></select></div></div>`;
+  };
+  view.innerHTML = `<div id="srBox">${sr.errors.length ? `<div class="card small" style="color:var(--danger)">${sr.errors.map(h).join("<br>")}</div>` : ""}
+    <div class="muted small" style="margin:0 2px 8px">В каждой клетке — сколько человек нужно на смене в этот день недели. 0 — смены в этот день нет. «Выходной при нехватке»: если включено, пожелание выходного выполняем, даже если людей не хватит.</div>
+    ${allSecs.map(card).join("")}
+    <div class="card"><h3 style="margin:0 0 2px">Особые даты</h3>
+      <div class="muted small" style="margin-bottom:8px">Заменяют число людей на смену в этот день (ДД.ММ, каждый год; с годом — только в этот год). 0 — смены нет.</div>
+      ${sr.special.length ? sr.special.map(spRow).join("") : `<div class="muted small" style="margin-bottom:8px">Особых дат нет.</div>`}
+      <button class="btn ghost sm" data-act="srSpAdd">＋ Особая дата</button></div>
+    <div class="card"><h3 style="margin:0 0 6px">Лимиты на человека</h3>
+      <div class="row between" style="gap:10px"><span>Смен подряд, не больше</span><input class="f" id="srRun" type="number" inputmode="numeric" min="1" max="20" style="width:70px" value="${h(sr.limits.run)}"></div>
+      <div class="row between" style="gap:10px;margin-top:8px"><span>Смен в неделю, не больше</span><input class="f" id="srWeek" type="number" inputmode="numeric" min="1" max="20" style="width:70px" value="${h(sr.limits.week)}"></div></div>
+    <button class="btn" data-act="srSave">Сохранить правила</button></div>`;
+  view.querySelectorAll(".srsh").forEach(sel => sel.addEventListener("change", () => {
+    const own = sel.closest(".srrow").querySelector(".srown");
+    own.style.display = sel.value === SR_OWN ? "" : "none";
+    if (sel.value === SR_OWN) own.focus();
+  }));
+  view.querySelectorAll(".srsc").forEach(sel => sel.addEventListener("change", () => {  // подсказки смен — под выбранный раздел
+    const row = sel.closest(".srsp"), dl = row.querySelector("datalist");
+    dl.innerHTML = srPresets(sel.value).map(v => `<option value="${h(v)}">`).join("");
+  }));
+}
+ACT.srAdd = ds => {
+  srSync();
+  const sr = S.sr, first = srPresets(ds.sec)[0] || "";
+  sr.shifts.push({ section: ds.sec, shift: first, need: [1, 1, 1, 1, 1, 1, 1], allowOff: false, own: !first });
+  renderSchedRules();
+};
+ACT.srDel = ds => { srSync(); S.sr.shifts.splice(Number(ds.i), 1); renderSchedRules(); };
+ACT.srSpAdd = () => {
+  srSync();
+  const sr = S.sr, sec = sr.secs[0] || "";
+  sr.special.push({ date: "", section: sec, shift: srPresets(sec)[0] || "", need: 1, allowOff: null });
+  renderSchedRules();
+};
+ACT.srSpDel = ds => { srSync(); S.sr.special.splice(Number(ds.i), 1); renderSchedRules(); };
+ACT.srSave = async (ds, el) => {
+  srSync();
+  const sr = S.sr, num = v => String(v).trim() === "" ? 0 : Number(v);
+  if (sr.shifts.some(x => !x.shift)) return toast("У смены не выбрано время");
+  if (sr.special.some(x => !x.date || !x.shift)) return toast("В особой дате впиши дату и смену");
+  el.disabled = true;
+  try {
+    const r = await api("admin_sched_rules_save", {
+      shifts: sr.shifts.map(x => ({ section: x.section, shift: x.shift, need: x.need.map(num), allowOff: x.allowOff })),
+      special: sr.special.map(x => ({ date: x.date, section: x.section, shift: x.shift, need: num(x.need), allowOff: x.allowOff })),
+      limits: { run: num(sr.limits.run), week: num(sr.limits.week) } });
+    S.se.rules = r; S.sr = null;
+    toast("Правила сохранены");
+    back();
+  } catch (e) { toast(e.message); el.disabled = false; }
 };
 
 // --- шаблоны смен ---
@@ -2439,6 +2655,7 @@ function drawAdminSchedfill() {
   const d = S.sf, ru = d.rules || {}, errs = ru.errors || [];
   let html = `<div class="card"><h3>Таблица графика</h3>`;
   if (d.sheet_url) html += `<a class="pf" data-act="link" data-url="${h(d.sheet_url)}">Открыть таблицу</a>`;
+  else if (d.own_sheet) html += `<div class="muted small">Таблица графика заведения не открылась — проверь, что файл графика — Google Таблица.</div>`;  // у заведения таблица своя, ссылку не просим
   else html += `<label class="l" style="margin-top:0">Ссылка на Google-таблицу</label>
     <input class="f" id="sfSheet" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/…">
     <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="sfSheet">Сохранить</button>

@@ -557,6 +557,21 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
 .setbl td.secell.pick { outline: 2px solid var(--accent); outline-offset: -2px; background: color-mix(in srgb, var(--accent) 24%, var(--card)); }
 .setbl td.secell:active { background: var(--soft); }
 
+/* нужно/стоит по правилам и редактор правил */
+.secov { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--hint); }
+.secov.low { color: var(--danger); }
+.secov.over { color: var(--warn); }
+.setbl .sesum th, .setbl .sesum td { height: 22px; font-size: 11px; background: var(--card); }
+.setbl .sesum .sename { font-weight: 400; color: var(--hint); }
+.setbl .sesum td.td { background: var(--soft); }
+.srrow, .srsp { padding: 8px 0; border-top: 1px solid var(--line); }
+.srwd { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 6px; }
+.srwd small { text-align: center; font-size: 11px; color: var(--hint); }
+.srwd small.we { color: var(--warn); }
+.srn { padding: 8px 2px; text-align: center; min-width: 0; }
+.srrow .srsh { flex: 1; min-width: 0; }
+.srrow .srown { width: 110px; flex: none; }
+
 .sebar { position: fixed; left: 0; right: 0; bottom: calc(60px + env(safe-area-inset-bottom)); z-index: 6; display: flex; align-items: center; gap: 8px;
   padding: 8px 14px; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 14px rgba(0, 0, 0, .12); }
 .sebar span { flex: 1; }
