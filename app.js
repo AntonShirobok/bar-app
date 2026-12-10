@@ -1954,19 +1954,81 @@ function renderProfile() {
 async function mailLoad() {
   let st;
   try { st = await api("email_status"); } catch (e) { if ($("#mailCard")) $("#mailCard").remove(); return; }
+  S.mailSt = null;
   mailDraw(st);
+  if (S.passOpen) { S.passOpen = false; if (st.email) ACT.passForm(); }
 }
 function mailDraw(st) {
   const box = $("#mailCard");
   if (!box) return;
   clearInterval(S.mailTimer);
+  st = { ...(S.mailSt || {}), ...st }; S.mailSt = st;  // ответы привязки/отвязки не несут has_password — держим прежнее
+  if (!st.email) st.has_password = false;
   box.innerHTML = `<h2>Почта для входа без Telegram</h2>
     ${st.email ? `<div class="stat"><span>${h(st.email)}</span><span class="tag ${st.verified ? "ok" : "warn"}">${st.verified ? "подтверждена" : "не подтверждена"}</span></div>
       ${st.verified ? "" : '<div class="muted small">Подтвердится первым входом по этой почте.</div>'}
-      <div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="mailChange">Сменить</button><button class="btn danger" data-act="mailUnbind">Отвязать</button></div>`
+      <div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="mailChange">Сменить</button><button class="btn danger" data-act="mailUnbind">Отвязать</button></div>
+      <div class="stat" style="margin-top:14px"><span>Пароль</span><span class="tag ${st.has_password ? "ok" : "warn"}">${st.has_password ? "задан" : "не задан"}</span></div>
+      <div class="muted small">${st.has_password ? "Входите по почте и паролю — без кода." : "Задайте пароль, чтобы входить без кода из письма."}</div>
+      <div class="btns" style="margin-top:8px"><button class="btn ${st.has_password ? "ghost" : ""}" data-act="passForm">${st.has_password ? "Сменить пароль" : "Задать пароль"}</button>${st.has_password ? '<button class="btn danger" data-act="passClear">Убрать</button>' : ""}</div>`
     : `<div class="muted small">Привяжите почту — и сможете открывать приложение в браузере или с иконки на телефоне без Telegram. Права те же. Письмо придёт с кодом.</div>
       <button class="btn" data-act="mailChange" style="margin-top:8px">Привязать почту</button>`}`;
 }
+/** Поле пароля с кнопкой «показать/скрыть». */
+function pwField(id, auto, ph) {
+  return `<div class="pwrap"><input class="f" id="${id}" type="password" autocomplete="${auto}" autocapitalize="off" spellcheck="false" maxlength="100" placeholder="${h(ph)}">
+    <button type="button" class="pweye" data-act="pwToggle" aria-label="Показать пароль">👁</button></div>`;
+}
+ACT.pwToggle = (ds, el) => {
+  const inp = el.parentNode.querySelector("input"), show = inp.type === "password";
+  inp.type = show ? "text" : "password"; el.textContent = show ? "🙈" : "👁"; el.setAttribute("aria-label", show ? "Скрыть пароль" : "Показать пароль");
+};
+ACT.passForm = () => {
+  const st = S.mailSt || {}, old = st.has_password && st.pass_need_old;
+  $("#mailCard").innerHTML = `<h2>${st.has_password ? "Сменить пароль" : "Задать пароль"}</h2>
+    <div class="muted small" style="margin-bottom:6px">Для входа по почте <b>${h(st.email || "")}</b>. От 4 до 100 символов.</div>
+    ${old ? `<label class="l">Старый пароль</label>${pwField("pwOld", "current-password", "Старый пароль")}` : ""}
+    <label class="l">Новый пароль</label>${pwField("pwNew", "new-password", "Новый пароль")}
+    <label class="l">Ещё раз</label>${pwField("pwNew2", "new-password", "Повторите новый пароль")}
+    <div class="btns" style="margin-top:10px"><button class="btn" data-act="passSave">Сохранить</button><button class="btn ghost" data-act="mailCancel">Отмена</button></div>`;
+  (old ? $("#pwOld") : $("#pwNew")).focus();
+  $("#pwNew2").addEventListener("keydown", e => { if (e.key === "Enter") ACT.passSave({}, $("[data-act=passSave]")); });
+};
+ACT.passSave = async (ds, el) => {
+  const a = $("#pwNew").value, b = $("#pwNew2").value, old = $("#pwOld") ? $("#pwOld").value : "";
+  if (a.length < 4) { toast("Пароль короче 4 символов"); return; }
+  if (a !== b) { toast("Пароли не совпадают"); return; }
+  if ($("#pwOld") && !old) { toast("Введите старый пароль"); return; }
+  if (el.disabled) return;
+  el.disabled = true;
+  try {
+    await api("pass_set", old ? { password: a, old_password: old } : { password: a });
+    toast("Пароль сохранён"); mailLoad();
+  } catch (e) {
+    toast(e.message); el.disabled = false;
+    if (/Старый пароль/.test(e.message) && !$("#pwOld")) { try { S.mailSt = { ...S.mailSt, ...(await api("email_status")) }; } catch (x) {} ACT.passForm(); }
+  }
+};
+ACT.passClear = async (ds, el) => {
+  if (!(await confirmBox("Убрать пароль? Входить можно будет по коду из письма."))) return;
+  el.disabled = true;
+  try { await api("pass_clear"); toast("Пароль убран"); mailLoad(); } catch (e) { toast(e.message); el.disabled = false; }
+};
+/** После входа по коду из почты, если пароля нет: один раз мягко предлагаем его задать. */
+async function passHint() {
+  let on = false;
+  try { on = sessionStorage.getItem(PASS_HINT_KEY) === "1"; sessionStorage.removeItem(PASS_HINT_KEY); } catch (e) {}
+  if (!on || !S.me || !S.me.can_email) return;
+  let st;
+  try { st = await api("email_status"); } catch (e) { return; }
+  if (!st.email || st.has_password) return;
+  const box = document.createElement("div");
+  box.className = "passhint"; box.id = "passHint";
+  box.innerHTML = `<div class="grow">Задайте пароль, чтобы входить без кода</div><button class="btn sm" data-act="passHintGo">Задать пароль</button><button class="x" data-act="passHintX" aria-label="Закрыть">×</button>`;
+  document.body.appendChild(box);
+}
+ACT.passHintX = () => { const b = $("#passHint"); if (b) b.remove(); };
+ACT.passHintGo = () => { ACT.passHintX(); S.passOpen = true; go("more"); ACT.open({ s: "profile" }); };
 ACT.mailChange = () => {
   $("#mailCard").innerHTML = `<h2>Почта для входа без Telegram</h2>
     <input class="f" id="mbEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="name@example.com" maxlength="120">
@@ -4060,6 +4122,9 @@ function drawAdminUser(p) {
       <div class="muted small" style="margin:2px 0 6px">${u.email ? `<span class="tag ${u.email_verified ? "ok" : "warn"}">${u.email_verified ? "подтверждена" : "не подтверждена"}</span> ${u.email_verified ? "" : "Подтвердится первым входом."}` : "Не привязана."} Войти по ней можно под этим человеком, права те же.</div>
       <div class="row" style="gap:8px"><input class="f grow" id="uEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="name@example.com" value="${h(u.email || "")}">
       <button class="btn sm" data-act="aSaveEmail" data-id="${u.id}">Сохранить</button></div></div>` : ""}
+    ${u.status === "approved" && !u.owner && !u.fired && S.invs !== false && !isVipRole(u.role) && u.email ? `<div class="card row between"><div class="grow"><div class="t">🔒 Пароль для входа</div>
+      <div class="muted small"><span class="tag ${u.has_password ? "ok" : "warn"}">${u.has_password ? "задан" : "не задан"}</span> ${u.has_password ? "Сброс удалит пароль и закроет все входы человека в браузере." : "Входит по коду из письма."}</div></div>
+      ${u.has_password ? `<button class="btn sm danger" data-act="aPassReset" data-id="${u.id}">Сбросить пароль</button>` : ""}</div>` : ""}
     ${S.me.is_owner ? tsCard(p, u) : ""}
     ${S.me.is_owner && !u.owner && !u.fired && u.status === "approved" && !isVipRole(u.role) ? '<div id="uPerms"></div>' : ""}`;
   if ($("#uPerms")) loadUserPerms(u);
@@ -4196,6 +4261,15 @@ ACT.aTs = async (ds, el) => {
     toast(r.created ? `Табель заведён${r.filled ? `, перенёс смен: ${r.filled}` : ""}` : "Табель уже есть");
     el.outerHTML = `<button class="btn ghost" data-act="link" data-url="${h(r.url)}">Открыть табель</button>`;
   } catch (e) { toast(e.message); el.disabled = false; el.textContent = "Завести табель"; }
+};
+ACT.aPassReset = async (ds, el) => {
+  if (!(await confirmBox("Сбросить пароль? Пароль удалится, а все входы человека в браузере закроются. Человеку придёт сообщение в Telegram."))) return;
+  el.disabled = true;
+  try {
+    const r = await api("admin_pass_reset", { id: Number(ds.id) });
+    toast(`Пароль сброшен${r.closed ? `, закрыто входов: ${r.closed}` : ""}`);
+    renderAdminUser(Number(ds.id));
+  } catch (e) { toast(e.message); el.disabled = false; }
 };
 ACT.aSaveEmail = async (ds, el) => {
   const email = $("#uEmail").value.trim();
@@ -5188,6 +5262,7 @@ function renderLogin(note) {
       ${SRV ? `<button class="btn ghost" data-act="mailLogin" style="margin-top:8px">Войти по почте</button>` : ""}</div>`;
 }
 // ---------- вход по почте (привязанной к Telegram-аккаунту) ----------
+const PASS_HINT_KEY = "bar:passhint";
 const MAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/;
 /** Кнопка «ещё раз через N с»: тикает раз в секунду, пока кнопка на экране. */
 function mailResendTimer(btnSel, sec) {
@@ -5202,14 +5277,45 @@ function mailResendTimer(btnSel, sec) {
   };
   tick(); S.mailTimer = setInterval(tick, 1000);
 }
+/** Вход по почте: сначала почта + пароль; «нет пароля или забыли» — код на почту (mailCodeForm). */
 ACT.mailLogin = () => {
-  clearInterval(S.webPoll);
+  clearInterval(S.webPoll); clearInterval(S.mailTimer);
   view.innerHTML = `<div class="card weblogin">
       <div class="wl-ic">✉️</div><h3>Вход по почте</h3>
-      <p class="muted">Введите почту, которую вы привязали в профиле (или которую указал владелец). Мы пришлём на неё код. Права те же, что в Telegram.</p>
-      <input class="f" id="mlEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="name@example.com" maxlength="120">
-      <button class="btn" data-act="mailLoginSend" style="margin-top:10px">Получить код</button>
+      <p class="muted">Почта, привязанная к вашему профилю (в приложении или владельцем), и пароль. Права те же, что в Telegram.</p>
+      <input class="f" id="plEmail" type="email" inputmode="email" autocomplete="username" autocapitalize="off" placeholder="name@example.com" maxlength="120" value="${h(S.mailEmail || "")}">
+      <div style="margin-top:8px">${pwField("plPass", "current-password", "Пароль")}</div>
+      <button class="btn" data-act="passLoginGo" style="margin-top:10px">Войти</button>
+      <button class="btn link" data-act="mailCodeForm" style="margin-top:6px">Нет пароля или забыли? Получить код на почту</button>
       <button class="btn ghost" data-act="webCancel">Назад</button></div>`;
+  const go = e => { if (e.key === "Enter") ACT.passLoginGo({}, $("[data-act=passLoginGo]")); };
+  $("#plEmail").addEventListener("keydown", e => { if (e.key === "Enter") $("#plPass").focus(); });
+  $("#plPass").addEventListener("keydown", go);
+  (S.mailEmail ? $("#plPass") : $("#plEmail")).focus();
+};
+ACT.passLoginGo = async (ds, el) => {
+  const email = $("#plEmail").value.trim().toLowerCase(), password = $("#plPass").value;
+  if (!MAIL_RE.test(email)) { toast("Проверьте адрес почты"); return; }
+  if (!password) { toast("Введите пароль"); return; }
+  if (el.disabled) return;
+  el.disabled = true; el.textContent = "Проверяю…";
+  S.mailEmail = email;
+  try {
+    const r = await api("pass_login", { email, password, device: webDevice() });
+    try { localStorage.setItem(WEB_KEY, JSON.stringify({ session: r.session, uid: r.uid })); } catch (e) {}
+    el.textContent = "Открываю…";
+    location.reload();
+  } catch (e) { toast(e.message); el.disabled = false; el.textContent = "Войти"; $("#plPass").select(); }
+};
+ACT.mailCodeForm = () => {
+  clearInterval(S.webPoll);
+  const keep = ($("#plEmail") && $("#plEmail").value.trim().toLowerCase()) || S.mailEmail || "";
+  view.innerHTML = `<div class="card weblogin">
+      <div class="wl-ic">✉️</div><h3>Вход по коду из письма</h3>
+      <p class="muted">Введите почту, которую вы привязали в профиле (или которую указал владелец). Мы пришлём на неё код. Права те же, что в Telegram.</p>
+      <input class="f" id="mlEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="name@example.com" maxlength="120" value="${h(keep)}">
+      <button class="btn" data-act="mailLoginSend" style="margin-top:10px">Получить код</button>
+      <button class="btn ghost" data-act="mailLogin">Войти по паролю</button></div>`;
   $("#mlEmail").addEventListener("keydown", e => { if (e.key === "Enter") ACT.mailLoginSend({}, e.target.closest(".card").querySelector("[data-act=mailLoginSend]")); });
   $("#mlEmail").focus();
 };
@@ -5226,7 +5332,7 @@ ACT.mailLoginSend = async (ds, el) => {
       <input class="f wl-code num" id="mlCode" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" placeholder="······" style="text-align:center;font-size:28px;letter-spacing:.3em">
       <button class="btn" data-act="mailLoginGo" style="margin-top:10px">Войти</button>
       <button class="btn ghost" id="mlResend" data-act="mailLoginSend" data-again="1" disabled>Отправить код ещё раз</button>
-      <button class="btn ghost" data-act="mailLogin">Другая почта</button></div>`;
+      <button class="btn ghost" data-act="mailCodeForm">Другая почта</button></div>`;
   mailResendTimer("#mlResend", 60);
   const inp = $("#mlCode");
   inp.addEventListener("input", () => { inp.value = inp.value.replace(/\D/g, "").slice(0, 6); if (inp.value.length === 6) ACT.mailLoginGo({}, $("[data-act=mailLoginGo]")); });
@@ -5240,7 +5346,7 @@ ACT.mailLoginGo = async (ds, el) => {
   el.disabled = true;
   try {
     const r = await api("email_login_confirm", { email: S.mailEmail, code, device: webDevice() });
-    try { localStorage.setItem(WEB_KEY, JSON.stringify({ session: r.session, uid: r.uid })); } catch (e) {}
+    try { localStorage.setItem(WEB_KEY, JSON.stringify({ session: r.session, uid: r.uid })); sessionStorage.setItem(PASS_HINT_KEY, "1"); } catch (e) {}
     clearInterval(S.mailTimer);
     el.textContent = "Открываю…";
     location.reload();
@@ -5409,4 +5515,5 @@ function prefetch() {
     else if (S.tab === "menu" && boot.menu) { S.menu = boot.menu; drawMenuScreen(); }
   }
   prefetch();
+  if (WEB) passHint();
 })();

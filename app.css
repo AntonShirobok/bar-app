@@ -642,3 +642,12 @@ input.f.stk-inv { width: 84px; flex: none; text-align: center; }
 .pm-seg button { padding: 5px 8px; font-size: 13px; white-space: nowrap; }
 @media (max-width: 520px) { .pm-u { flex-wrap: wrap; } .pm-seg { width: 100%; } }
 @media (min-width: 760px) { .pm-wide { display: block; } .pm-cards { display: none; } }
+
+/* ---------- пароль для входа без Telegram (T-022) ---------- */
+.pwrap { position: relative; }
+.pwrap .f { padding-right: 46px; }
+.pweye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--hint); }
+.btn.link { background: none; color: var(--accent); font-size: 14px; padding: 8px; text-decoration: underline; }
+.passhint { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 50; display: flex; align-items: center; gap: 10px;
+  padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--card, #fff); color: var(--text, inherit); box-shadow: 0 6px 24px rgba(0,0,0,.22); font-size: 14px; max-width: 520px; margin: 0 auto; }
+.passhint .x { border: 0; background: none; font-size: 22px; line-height: 1; padding: 4px 8px; cursor: pointer; color: inherit; opacity: .6; }
