@@ -965,20 +965,44 @@ function drawStock() {
   const mi = $("#stkMadeIn");
   if (mi) mi.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); ACT.stockMadeGo({ row: String(st.made) }, e.target); } });
 }
+/** «заказать 5 бут. (0,7 л)» — по покупной позиции с заказом; без фасовки — просто сколько. */
+function buyShort(b) {
+  const q = x => stkQty(x) || 0, un = h(b.unit);
+  if (!b.packs) return `заказать ${q(b.order)} ${un}`;
+  const pu = h(b.pack_unit || b.unit), word = ["л", "мл", "бут", "бут."].includes(String(pu).toLowerCase()) ? "бут." : "уп.";
+  return `заказать ${b.packs} ${word} (${q(b.pack)} ${pu})`;
+}
+/** Разбор: на продажу 5 л + на заготовки 0,8 л (Маргарита) − есть 0,7 л = 5,1 л → 8 × 0,7 л. */
+function buyBreak(b) {
+  const q = x => stkQty(x) || 0, un = h(b.unit), prep = b.for_preps.reduce((a, p) => a + p.amount, 0);
+  let t = `на продажу ${q(b.for_sale)} ${un}`;
+  if (b.for_preps.length) t += ` + на заготовки ${q(prep)} ${un} (${b.for_preps.map(p => h(p.name)).join(", ")})`;
+  t += ` − есть ${q(b.have)} ${un} = ${q(b.order)} ${un}`;
+  if (b.packs) t += ` → ${b.packs} × ${q(b.pack)} ${h(b.pack_unit || b.unit)}`;
+  return t;
+}
+function buyBlock(i, st) {
+  const b = i.buy;
+  if (!b || !(b.order > 0)) return "";
+  return `<div class="s link" role="button" tabindex="0" data-act="stockBuy" data-row="${i.row}" style="margin-top:2px">🛒 ${buyShort(b)} ${st.buy === i.row ? "▴" : "▾"}</div>
+    ${st.buy === i.row ? `<div class="small muted" style="margin-top:2px">${buyBreak(b)}</div>` : ""}`;
+}
+ACT.stockBuy = (ds, el, e) => { if (e) e.stopPropagation(); const st = stkState(), row = Number(ds.row); st.buy = st.buy === row ? 0 : row; drawStock(); };
 function stkRow(i, edit, st) {
   const un = h(i.unit), act = i.link ? ` data-act="stockOpen" data-n="${h(i.name)}"` : "";
   const pick = i.link ? "" : ` · <span class="link" data-act="stockPick" data-n="${h(i.name)}">привязать ТК</span>`;
   const title = `<div class="t">${i.link ? "🧪 " : ""}${h(i.name)}</div>`;
   if (!edit) {  // у Bus — как раньше, только чтение
     return `<div class="item ${i.link ? "tap chev" : ""}"${act}><div class="grow">${title}
-      <div class="s">есть ${stkQty(i.have ?? 0) || 0} из ${stkQty(i.need ?? 0) || 0} ${un}${pick}</div></div>
+      <div class="s">есть ${stkQty(i.have ?? 0) || 0} из ${stkQty(i.need ?? 0) || 0} ${un}${pick}</div>${buyBlock(i, st)}</div>
       ${i.make > 0 ? `<div class="right"><b class="num">${stkQty(i.make)}</b> <span class="muted small">${un}</span></div>` : '<span class="tag ok">есть</span>'}</div>`;
   }
   const head = `<div class="grow ${i.link ? "tap" : ""}"${act}>${title}<div class="s">нужно ${stkQty(i.need ?? 0) || 0} ${un}${pick}</div></div>`;
+  const buy = buyBlock(i, st);
   if (st.mode === "inv") {
-    return `<div class="item" data-row="${i.row}">${head}
+    return `<div class="item" data-row="${i.row}" style="flex-wrap:wrap">${head}
       <input class="f stk-have" style="width:84px;text-align:center" inputmode="decimal" autocomplete="off" data-row="${i.row}" aria-label="Сколько есть: ${h(i.name)}" value="${stkQty(i.have)}" placeholder="—">
-      <span class="muted small" style="min-width:28px">${un}</span></div>`;
+      <span class="muted small" style="min-width:28px">${un}</span>${buy ? `<div style="flex-basis:100%">${buy}</div>` : ""}</div>`;
   }
   return `<div class="item" data-row="${i.row}" style="flex-wrap:wrap">${head}
     <div class="stepper"><button data-act="stockStep" data-row="${i.row}" data-d="-1" aria-label="Меньше">−</button>
@@ -987,6 +1011,7 @@ function stkRow(i, edit, st) {
     <div style="flex-basis:100%;display:flex;align-items:center;gap:8px">
       <span class="stk-make" style="flex:1">${stkMakeHtml(i)}</span>
       <button class="btn sm ghost" data-act="stockMade" data-row="${i.row}">Сделал…</button></div>
+    ${buy ? `<div style="flex-basis:100%">${buy}</div>` : ""}
     ${st.made === i.row ? `<div style="flex-basis:100%;display:flex;gap:8px;align-items:center">
       <input class="f" id="stkMadeIn" style="width:96px" inputmode="decimal" autocomplete="off" placeholder="сколько" value="${stkQty(i.make > 0 ? i.make : "")}"><span class="muted small">${un}</span>
       <button class="btn sm" data-act="stockMadeGo" data-row="${i.row}">Записать</button></div>` : ""}</div>`;
@@ -1107,7 +1132,8 @@ ACT.skMove = async (ds, el) => {
 ACT.skItem = ds => {
   const row = Number(ds.row), f = row ? skFind(row) : null;
   if (row && !f) return toast("Список изменился — обнови экран");
-  S.skf = { kind: "item", row, sec: ds.sec === "" ? null : Number(ds.sec), was: f ? f.it.name : "", v: f ? { name: f.it.name, unit: f.it.unit, need: f.it.need } : { name: "", unit: "", need: "" } };
+  S.skf = { kind: "item", row, sec: ds.sec === "" ? null : Number(ds.sec), was: f ? f.it.name : "", v: f ? { name: f.it.name, unit: f.it.unit, need: f.it.need, link: !!f.it.link, alias: f.it.alias || "", sup: f.it.sup || "", sup_title: f.it.sup_title || "", pack: f.it.pack, pack_unit: f.it.pack_unit || "" }
+    : { name: "", unit: "", need: "", link: false, alias: "", sup: "", sup_title: "", pack: null, pack_unit: "" } };
   push(renderStockForm);
 };
 ACT.skSec = ds => {
@@ -1124,7 +1150,19 @@ function renderStockForm() {
     ${it ? `<div class="grid2"><div><label class="l" for="skUnit">Единица</label><input class="f" id="skUnit" maxlength="20" list="skUnits" autocomplete="off" placeholder="л, кг, шт" value="${h(v.unit)}">
         <datalist id="skUnits"><option>л</option><option>кг</option><option>шт</option><option>мл</option><option>гр</option><option>бут</option></datalist></div>
       <div><label class="l" for="skNeed">Нужно на остатке</label><input class="f" id="skNeed" inputmode="decimal" autocomplete="off" placeholder="2" value="${stkQty(v.need)}"></div></div>
-      <div class="muted small" style="margin-top:6px">Сколько должно быть к закрытию. «Сколько сделать» таблица считает сама.</div>` : ""}
+      <div class="muted small" style="margin-top:6px">Сколько должно быть к закрытию. «Сколько сделать» таблица считает сама.</div>
+      ${v.link ? "" : `<label class="l" for="skAlias" style="margin-top:12px">Как называется в техкартах</label>
+      <input class="f" id="skAlias" maxlength="200" autocomplete="off" placeholder="Jose Cuervo, Хосе Куэрво" value="${h(v.alias)}">
+      <div class="muted small" style="margin-top:6px">Если в ТК заготовок это называется иначе (через запятую) — расход на заготовки сложится с «нужно на остатке».</div>
+      ${S.stkEdit.buy_enabled ? `<label class="l" for="skSup" style="margin-top:12px">Поставщик</label>
+      <input class="f" id="skSup" maxlength="80" list="skSups" autocomplete="off" placeholder="Выбери или впиши нового" value="${h(v.sup)}">
+      <datalist id="skSups">${(S.stkEdit.suppliers || []).map(x => `<option value="${h(x)}">`).join("")}</datalist>
+      <div class="grid2" style="margin-top:8px"><div><label class="l" for="skPack">Фасовка</label><input class="f" id="skPack" inputmode="decimal" autocomplete="off" placeholder="0,7" value="${stkQty(v.pack)}"></div>
+        <div><label class="l" for="skPackU">Ед. фасовки</label><input class="f" id="skPackU" maxlength="10" list="skPackUs" autocomplete="off" placeholder="л, шт" value="${h(v.pack_unit)}">
+          <datalist id="skPackUs"><option>л</option><option>мл</option><option>кг</option><option>гр</option><option>шт</option></datalist></div></div>
+      <label class="l" for="skSupT" style="margin-top:8px">Как называется у поставщика</label>
+      <input class="f" id="skSupT" maxlength="120" autocomplete="off" placeholder="Patron Silver 0,7" value="${h(v.sup_title)}">
+      <div class="muted small" style="margin-top:6px">Одна бутылка/упаковка: 0,7 л, 1 л, 24 шт. Попадает в лист «Закупка» — по ней считается, сколько бутылок заказать.</div>` : ""}`}` : ""}
     <div class="row" style="margin-top:12px;gap:8px"><button class="btn" data-act="skSave">Сохранить</button>
       ${f ? `<button class="btn ghost sm" data-act="skMoveForm" data-d="-1" ${f.n === 0 ? "disabled" : ""} aria-label="Выше">↑</button>
         <button class="btn ghost sm" data-act="skMoveForm" data-d="1" ${f.n === f.sc.items.length - 1 ? "disabled" : ""} aria-label="Ниже">↓</button>` : ""}</div>
@@ -1141,7 +1179,17 @@ ACT.skSave = async (ds, el) => {
   if (b.kind === "item") {
     const need = stkParse(g("skNeed"));
     if (need === undefined || need === null) return toast(need === null ? "Впиши, сколько нужно на остатке" : "Впиши число, например 0,5");
-    body = { name, unit: g("skUnit"), need, ...(b.row ? { op: "update_item", row: b.row, was: b.was } : { op: "add_item", section_row: b.sec }) };
+    const buy = {};
+    if (!b.v.link) {
+      buy.alias = g("skAlias");
+      if ($("#skSup")) {
+        const pack = stkParse(g("skPack"));
+        if (pack === undefined) return toast("Фасовка — число, например 0,7");
+        if (pack === 0) return toast("Фасовка должна быть больше нуля");
+        Object.assign(buy, { sup: g("skSup"), sup_title: g("skSupT"), pack, pack_unit: g("skPackU") });
+      }
+    }
+    body = { name, unit: g("skUnit"), need, ...buy, ...(b.row ? { op: "update_item", row: b.row, was: b.was } : { op: "add_item", section_row: b.sec }) };
   } else body = { name, ...(b.row ? { op: "rename_section", row: b.row, was: b.was } : { op: "add_section" }) };
   el.textContent = "Сохраняю…";
   const r = await skCall(body, el);
@@ -1260,6 +1308,7 @@ function drawOrders() {
     html += `<div class="card"><div class="row between"><h2 style="margin:0">${h(s.name)}</h2><span class="muted small">${h(s.contact || "")}</span></div>
       <div class="list" style="margin-top:6px">${s.lines.map((l, li) => `<div class="item"><div class="grow"><div class="t">${h(l.name)}</div>
         <div class="s">нужно ${fmtNeed(l.need, l.unit)}${l.pack !== 1 || !l.pack_unit ? ` · фасовка ${fmt(l.pack)} ${h(l.pack_unit || "")}` : ""} · ${h(l.src.join(", "))}</div>
+        ${l.buy ? `<div class="small muted">${buyBreak(l.buy)}</div>` : ""}
         ${l.mismatch ? '<div class="small" style="color:var(--warn)">единицы в «Закупке» не сходятся с ТК — проверь количество</div>' : ""}</div>
         <input class="f num" style="max-width:78px" type="number" inputmode="decimal" min="0" step="any" value="${S.ordQty[si + ":" + li]}" data-q="${si}:${li}">
         <span class="muted small" style="min-width:28px">${h(l.pack === 1 && l.pack_unit ? l.pack_unit : "уп.")}</span></div>`).join("")}</div>
@@ -1271,7 +1320,8 @@ function drawOrders() {
     html += `<div class="card"><h2>Нет поставщика · ${d.unknown.length}</h2><div class="muted small" style="margin-bottom:6px">Впиши их в лист «Закупка» — появятся у нужного поставщика.
       Заготовка из стока без привязки к ТК заказывается целиком — привяжи ТК в «Заготовках», и она разложится на ингредиенты.</div>
       <div class="list">${d.unknown.map(u => `<div class="item"><div class="grow"><div class="t">${h(u.name)}${u.stock ? ' <span class="tag">из стока</span>' : ""}</div>
-        <div class="s">нужно ${fmtNeed(u.need, u.unit)}${u.stock ? "" : ` · для ${h(u.src.join(", "))}`}</div></div></div>`).join("")}</div></div>`;
+        <div class="s">нужно ${fmtNeed(u.need, u.unit)}${u.stock ? "" : ` · для ${h(u.src.join(", "))}`}</div>
+        ${u.buy ? `<div class="small muted">${buyBreak(u.buy)}</div>` : ""}</div></div>`).join("")}</div></div>`;
   }
   if (d.own.length) html += `<div class="muted small" style="margin:0 4px 10px">Не заказываем («свой»): ${h(d.own.join(", "))}</div>`;
   view.innerHTML = html;
