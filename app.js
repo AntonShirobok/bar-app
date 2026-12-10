@@ -1946,8 +1946,65 @@ function renderProfile() {
     <div class="stat"><span>В графике</span><span>${h(S.me.schedule_name || "—")}</span></div>
     <div class="stat"><span>В таблице чаевых</span><span>${h(S.me.tips_name || "—")}</span></div>
     <div class="muted small" style="margin-top:10px">Роль и имена назначает владелец. Если что-то не так — напиши ему.</div></div>
+    ${S.me.can_email ? '<div class="card" id="mailCard"><div class="loader"></div></div>' : ""}
     <div class="muted small" style="text-align:center">Telegram: ${h(S.me.tg_name)} · ID ${S.me.id}</div>`;
+  if (S.me.can_email) mailLoad();
 }
+// ---------- профиль: почта для входа без Telegram ----------
+async function mailLoad() {
+  let st;
+  try { st = await api("email_status"); } catch (e) { if ($("#mailCard")) $("#mailCard").remove(); return; }
+  mailDraw(st);
+}
+function mailDraw(st) {
+  const box = $("#mailCard");
+  if (!box) return;
+  clearInterval(S.mailTimer);
+  box.innerHTML = `<h2>Почта для входа без Telegram</h2>
+    ${st.email ? `<div class="stat"><span>${h(st.email)}</span><span class="tag ${st.verified ? "ok" : "warn"}">${st.verified ? "подтверждена" : "не подтверждена"}</span></div>
+      ${st.verified ? "" : '<div class="muted small">Подтвердится первым входом по этой почте.</div>'}
+      <div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="mailChange">Сменить</button><button class="btn danger" data-act="mailUnbind">Отвязать</button></div>`
+    : `<div class="muted small">Привяжите почту — и сможете открывать приложение в браузере или с иконки на телефоне без Telegram. Права те же. Письмо придёт с кодом.</div>
+      <button class="btn" data-act="mailChange" style="margin-top:8px">Привязать почту</button>`}`;
+}
+ACT.mailChange = () => {
+  $("#mailCard").innerHTML = `<h2>Почта для входа без Telegram</h2>
+    <input class="f" id="mbEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="name@example.com" maxlength="120">
+    <div class="btns" style="margin-top:8px"><button class="btn" data-act="mailBindSend">Получить код</button><button class="btn ghost" data-act="mailCancel">Отмена</button></div>`;
+  $("#mbEmail").focus();
+};
+ACT.mailCancel = () => mailLoad();
+ACT.mailBindSend = async (ds, el) => {
+  const email = (ds.again ? S.mailBind : $("#mbEmail").value).trim().toLowerCase();
+  if (!MAIL_RE.test(email)) { toast("Проверьте адрес почты"); return; }
+  el.disabled = true;
+  let r;
+  try { r = await api("email_bind_start", { email }); } catch (e) { toast(e.message); el.disabled = false; return; }
+  S.mailBind = r.email;
+  $("#mailCard").innerHTML = `<h2>Почта для входа без Telegram</h2>
+    <div class="muted small">Код отправлен на <b>${h(r.email)}</b>, действует 10 минут. Проверьте и папку «Спам».</div>
+    <input class="f num" id="mbCode" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" placeholder="······" style="text-align:center;font-size:24px;letter-spacing:.3em;margin-top:8px">
+    <div class="btns" style="margin-top:8px"><button class="btn" data-act="mailBindGo">Подтвердить</button>
+      <button class="btn ghost" id="mbResend" data-act="mailBindSend" data-again="1" disabled>Отправить код ещё раз</button>
+      <button class="btn ghost" data-act="mailCancel">Отмена</button></div>`;
+  mailResendTimer("#mbResend", 60);
+  const inp = $("#mbCode");
+  inp.addEventListener("input", () => { inp.value = inp.value.replace(/\D/g, "").slice(0, 6); if (inp.value.length === 6) ACT.mailBindGo({}, $("[data-act=mailBindGo]")); });
+  inp.focus();
+};
+ACT.mailBindGo = async (ds, el) => {
+  const code = $("#mbCode").value.replace(/\D/g, "");
+  if (code.length !== 6) { toast("Код — 6 цифр"); return; }
+  if (el.disabled) return;
+  el.disabled = true;
+  try { const r = await api("email_bind_confirm", { code }); toast("Почта подтверждена"); mailDraw(r); }
+  catch (e) { toast(e.message); el.disabled = false; }
+};
+ACT.mailUnbind = async (ds, el) => {
+  if (!confirm("Отвязать почту? Войти по ней больше не получится.")) return;
+  el.disabled = true;
+  try { const r = await api("email_unbind"); toast("Почта отвязана"); mailDraw(r); } catch (e) { toast(e.message); el.disabled = false; }
+};
 // ---------- аллергены ----------
 async function renderAllergens() {
   setHead("Аллергены");
@@ -3452,6 +3509,7 @@ async function renderInviteForm() {
     <label class="l">Роль</label><select class="f" id="ivRole">${roles.map(r => `<option>${h(r.role)}</option>`).join("")}</select>
     <label class="l">Телефон <span class="muted small">(для графика, не обязательно)</span></label><input class="f" id="ivPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="+7 900 000-00-00">
     <label class="l">Имя в таблице чаевых</label><input class="f" id="ivTips" autocomplete="off" maxlength="80" placeholder="как в таблице">
+    <label class="l">Почта для входа без Telegram <span class="muted small">(не обязательно)</span></label><input class="f" id="ivEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="name@example.com">
     ${S.me.is_owner ? `<div class="row" style="margin-top:10px;gap:10px"><div class="grow"><label class="l" style="margin-top:0">Ставка, ₽/ч</label><input class="f num" id="ivRate" type="number" inputmode="decimal" min="0" step="10"></div>
       <div class="grow"><label class="l" style="margin-top:0">Коэффициент</label><input class="f num" id="ivCoef" type="number" inputmode="decimal" min="0" max="10" step="0.1"></div></div>
     <div class="muted small" id="ivHint" style="margin-top:4px"></div>` : ""}
@@ -3477,6 +3535,7 @@ ACT.invCreate = async (ds, el) => {
   el.disabled = true;
   const body = { name, role: $("#ivRole").value, phone: $("#ivPhone").value.trim(), tips_name: $("#ivTips").value.trim(),
     add_to_schedule: $("#ivSched").checked };
+  if ($("#ivEmail").value.trim()) body.email = $("#ivEmail").value.trim();
   if ($("#ivRate")) { body.rate = $("#ivRate").value.trim(); body.coef = $("#ivCoef").value.trim(); }
   try {
     const r = await api("admin_invite_create", body);
@@ -3997,6 +4056,10 @@ function drawAdminUser(p) {
     ${S.me.is_owner && !u.owner && u.status === "approved" ? `<div class="card row between"><div class="grow"><div class="t">💻 Вход с компьютера</div>
       <div class="muted small">Сможет открыть приложение в браузере через бота. Выключите — его входы на компьютерах закроются сразу.</div></div>
       <label class="switch"><input type="checkbox" id="uWeb" data-id="${u.id}" ${u.web ? "checked" : ""}><span></span></label></div>` : ""}
+    ${u.status === "approved" && !u.owner && !u.fired && S.invs !== false && !isVipRole(u.role) ? `<div class="card"><div class="t">✉️ Почта для входа без Telegram</div>
+      <div class="muted small" style="margin:2px 0 6px">${u.email ? `<span class="tag ${u.email_verified ? "ok" : "warn"}">${u.email_verified ? "подтверждена" : "не подтверждена"}</span> ${u.email_verified ? "" : "Подтвердится первым входом."}` : "Не привязана."} Войти по ней можно под этим человеком, права те же.</div>
+      <div class="row" style="gap:8px"><input class="f grow" id="uEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="name@example.com" value="${h(u.email || "")}">
+      <button class="btn sm" data-act="aSaveEmail" data-id="${u.id}">Сохранить</button></div></div>` : ""}
     ${S.me.is_owner ? tsCard(p, u) : ""}
     ${S.me.is_owner && !u.owner && !u.fired && u.status === "approved" && !isVipRole(u.role) ? '<div id="uPerms"></div>' : ""}`;
   if ($("#uPerms")) loadUserPerms(u);
@@ -4133,6 +4196,16 @@ ACT.aTs = async (ds, el) => {
     toast(r.created ? `Табель заведён${r.filled ? `, перенёс смен: ${r.filled}` : ""}` : "Табель уже есть");
     el.outerHTML = `<button class="btn ghost" data-act="link" data-url="${h(r.url)}">Открыть табель</button>`;
   } catch (e) { toast(e.message); el.disabled = false; el.textContent = "Завести табель"; }
+};
+ACT.aSaveEmail = async (ds, el) => {
+  const email = $("#uEmail").value.trim();
+  if (email && !MAIL_RE.test(email.toLowerCase())) { toast("Проверьте адрес почты"); return; }
+  el.disabled = true;
+  try {
+    const r = await api("admin_user_email", { id: Number(ds.id), email });
+    toast(r.email ? "Почта сохранена (не подтверждена до первого входа)" : "Почта отвязана");
+    renderAdminUser(Number(ds.id));
+  } catch (e) { toast(e.message); el.disabled = false; }
 };
 ACT.aSaveUser = async (ds, el) => {
   el.disabled = true;
@@ -5111,8 +5184,68 @@ function renderLogin(note) {
       <div class="wl-ic">💻</div><h3>Вход в приложение</h3>
       ${note ? `<div class="muted small" style="margin-bottom:8px">${h(note)}</div>` : ""}
       <p class="muted">Вход — через бота бара в Telegram: пароль не нужен. Права те же, что в Telegram.</p>
-      <button class="btn" data-act="webStart">Войти через Telegram</button></div>`;
+      <button class="btn" data-act="webStart">Войти через Telegram</button>
+      ${SRV ? `<button class="btn ghost" data-act="mailLogin" style="margin-top:8px">Войти по почте</button>` : ""}</div>`;
 }
+// ---------- вход по почте (привязанной к Telegram-аккаунту) ----------
+const MAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/;
+/** Кнопка «ещё раз через N с»: тикает раз в секунду, пока кнопка на экране. */
+function mailResendTimer(btnSel, sec) {
+  clearInterval(S.mailTimer);
+  let left = sec;
+  const tick = () => {
+    const b = $(btnSel);
+    if (!b) { clearInterval(S.mailTimer); return; }
+    b.disabled = left > 0;
+    b.textContent = left > 0 ? `Отправить ещё раз через ${left} с` : "Отправить код ещё раз";
+    left--;
+  };
+  tick(); S.mailTimer = setInterval(tick, 1000);
+}
+ACT.mailLogin = () => {
+  clearInterval(S.webPoll);
+  view.innerHTML = `<div class="card weblogin">
+      <div class="wl-ic">✉️</div><h3>Вход по почте</h3>
+      <p class="muted">Введите почту, которую вы привязали в профиле (или которую указал владелец). Мы пришлём на неё код. Права те же, что в Telegram.</p>
+      <input class="f" id="mlEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="name@example.com" maxlength="120">
+      <button class="btn" data-act="mailLoginSend" style="margin-top:10px">Получить код</button>
+      <button class="btn ghost" data-act="webCancel">Назад</button></div>`;
+  $("#mlEmail").addEventListener("keydown", e => { if (e.key === "Enter") ACT.mailLoginSend({}, e.target.closest(".card").querySelector("[data-act=mailLoginSend]")); });
+  $("#mlEmail").focus();
+};
+ACT.mailLoginSend = async (ds, el) => {
+  const email = (S.mailEmail && ds.again ? S.mailEmail : $("#mlEmail").value).trim().toLowerCase();
+  if (!MAIL_RE.test(email)) { toast("Проверьте адрес почты"); return; }
+  el.disabled = true;
+  try { await api("email_login_start", { email, device: webDevice() }); }
+  catch (e) { toast(e.message); el.disabled = false; return; }
+  S.mailEmail = email;
+  view.innerHTML = `<div class="card weblogin">
+      <div class="wl-ic">✉️</div><h3>Введите код</h3>
+      <p class="muted">Если почта <b>${h(email)}</b> привязана к сотруднику, на неё отправлен код. Он действует 10 минут. Проверьте и папку «Спам».</p>
+      <input class="f wl-code num" id="mlCode" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" placeholder="······" style="text-align:center;font-size:28px;letter-spacing:.3em">
+      <button class="btn" data-act="mailLoginGo" style="margin-top:10px">Войти</button>
+      <button class="btn ghost" id="mlResend" data-act="mailLoginSend" data-again="1" disabled>Отправить код ещё раз</button>
+      <button class="btn ghost" data-act="mailLogin">Другая почта</button></div>`;
+  mailResendTimer("#mlResend", 60);
+  const inp = $("#mlCode");
+  inp.addEventListener("input", () => { inp.value = inp.value.replace(/\D/g, "").slice(0, 6); if (inp.value.length === 6) ACT.mailLoginGo({}, $("[data-act=mailLoginGo]")); });
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") ACT.mailLoginGo({}, $("[data-act=mailLoginGo]")); });
+  inp.focus();
+};
+ACT.mailLoginGo = async (ds, el) => {
+  const code = $("#mlCode").value.replace(/\D/g, "");
+  if (code.length !== 6) { toast("Код — 6 цифр"); return; }
+  if (el.disabled) return;
+  el.disabled = true;
+  try {
+    const r = await api("email_login_confirm", { email: S.mailEmail, code, device: webDevice() });
+    try { localStorage.setItem(WEB_KEY, JSON.stringify({ session: r.session, uid: r.uid })); } catch (e) {}
+    clearInterval(S.mailTimer);
+    el.textContent = "Открываю…";
+    location.reload();
+  } catch (e) { toast(e.message); el.disabled = false; $("#mlCode").select(); }
+};
 ACT.webStart = async (ds, el) => {
   el.disabled = true; el.textContent = "Готовлю вход…";
   let st;
