@@ -1146,6 +1146,7 @@ function menuRow(i, kitchen, anyPhoto) {
       ${line ? `<div class="muted small">${line}</div>` : ""}
       ${i.composition ? `<div class="s ${kitchen ? "clamp" : ""}">${h(i.composition)}</div>` : ""}
       ${alTags(i)}
+      ${!kitchen && i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:6px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
     </div></div>`;
 }
 ACT.menuSec = ds => {
@@ -1153,6 +1154,11 @@ ACT.menuSec = ds => {
   if (S.menuOpen.has(ds.k)) S.menuOpen.delete(ds.k); else S.menuOpen.add(ds.k);
   haptic();
   drawMenu();
+};
+/** Бармену: из меню — в карточку рецепта на экране техкарт. */
+ACT.menuTk = async ds => {
+  try { await loadTK(); } catch (e) { return toast(e.message); }
+  push(() => renderRecipe(ds.id));
 };
 ACT.menuMode = ds => { S.menuMode = ds.m; renderMenu(); };
 ACT.menuAl = (ds, el) => { S.alFilter.has(ds.c) ? S.alFilter.delete(ds.c) : S.alFilter.add(ds.c); el.classList.toggle("on"); drawMenu(); };
@@ -1590,7 +1596,7 @@ function bmFind(row) {
 ACT.bmItem = ds => {
   const row = Number(ds.row), f = row ? bmFind(row) : null;
   if (row && !f) return toast("Меню изменилось — обнови экран");
-  S.bm = { kind: "item", row, sec: Number(ds.sec), sk: ds.sk, was: f ? f.it.name : "", v: f ? f.it : { name: "", name_en: "", price: "", desc: "", desc_en: "" } };
+  S.bm = { kind: "item", row, sec: Number(ds.sec), sk: ds.sk, was: f ? f.it.name : "", v: f ? f.it : { name: "", name_en: "", price: "", desc: "", desc_en: "", tk: "", tk_auto: "" } };
   push(renderBarMenuForm);
 };
 ACT.bmSec = ds => {
@@ -1609,12 +1615,35 @@ function renderBarMenuForm() {
     ${it ? fld("bmPrice", "Цена", typeof v.price === "number" ? String(v.price) : v.price, "750 или 350 / 800").replace("<input", '<input inputmode="decimal"') : ""}
     ${it ? fld("bmDesc", "Описание", v.desc, "Состав, объём порции", true) + fld("bmDescEn", "Описание ENG", v.desc_en, "", true) : ""}
     ${it ? '<div class="muted small" style="margin-top:8px">Нужна цена или описание — иначе таблица посчитает строку разделом.</div>' : ""}
+    ${it ? bmTkField(v) : ""}
     <div class="row" style="margin-top:12px;gap:8px"><button class="btn" data-act="bmSave">Сохранить</button>
       ${it && f ? `<button class="btn ghost sm" data-act="bmMove" data-d="-1" ${f.i === 0 ? "disabled" : ""} aria-label="Выше">↑</button>
         <button class="btn ghost sm" data-act="bmMove" data-d="1" ${f.i === f.sc.items.length - 1 ? "disabled" : ""} aria-label="Ниже">↓</button>` : ""}</div>
     ${b.row && (it || b.empty) ? `<button class="btn danger" style="margin-top:10px" data-act="bmDel">Удалить${it ? " позицию" : " раздел"}</button>` : ""}
     ${b.row && !it && !b.empty ? '<div class="muted small" style="margin-top:10px">Удалить можно только пустой раздел — сначала перенеси или удали позиции.</div>' : ""}</div>`;
 }
+/** Поле «Техкарта»: выбор рецепта; пусто — связь подберётся по названию (серым «авто»), в таблицу она не пишется. */
+function bmTkField(v) {
+  const list = (S.amEdit && S.amEdit.tk_list) || [];
+  if (!list.length && !v.tk) return "";
+  const bySheet = {};
+  list.forEach(x => (bySheet[x.sheet] = bySheet[x.sheet] || []).push(x));
+  const known = list.some(x => x.name === v.tk);
+  const opts = `<option value="">${v.tk_auto ? "Не выбрана (подберётся сама)" : "Не выбрана"}</option>`
+    + (v.tk && !known ? `<option value="${h(v.tk)}" selected>${h(v.tk)} — нет в техкартах</option>` : "")
+    + Object.entries(bySheet).map(([sh, xs]) => `<optgroup label="${h(sh)}">${xs.map(x => `<option value="${h(x.name)}" ${x.name === v.tk ? "selected" : ""}>${h(x.name)}</option>`).join("")}</optgroup>`).join("");
+  return `<label class="l" for="bmTk">Техкарта</label><select class="f" id="bmTk">${opts}</select>
+    ${!v.tk && v.tk_auto ? `<div class="muted small" style="margin-top:4px">авто: ${h(v.tk_auto)}</div>` : ""}
+    <div class="muted small" style="margin-top:4px">Из техкарты берутся состав (если описание пустое), бренды «в меню» и аллергены.</div>
+    <button class="btn ghost sm" style="margin-top:8px" data-act="bmFromTk">Состав из техкарты</button>`;
+}
+ACT.bmFromTk = () => {
+  const sel = $("#bmTk"), name = (sel && sel.value) || (S.bm.v && S.bm.v.tk_auto) || "";
+  const x = ((S.amEdit && S.amEdit.tk_list) || []).find(t => t.name === name);
+  if (!x || !x.composition) return toast(name ? "В этой техкарте нет состава" : "Сначала выбери техкарту");
+  $("#bmDesc").value = x.composition.slice(0, 500);
+  toast("Состав вставлен — не забудь сохранить");
+};
 function bmApply(r, msg) {
   S.amEdit = r; S.menu = null; LS.set("menu", null);
   if (S.bm && S.bm.sk) S.am.open.add(S.bm.sk);
@@ -1628,7 +1657,7 @@ async function bmCall(body, el) {
 ACT.bmSave = async (ds, el) => {
   const b = S.bm, g = id => ($("#" + id) ? $("#" + id).value : "");
   const body = b.kind === "item"
-    ? { name: g("bmName"), name_en: g("bmEn"), price: g("bmPrice"), desc: g("bmDesc"), desc_en: g("bmDescEn"),
+    ? { name: g("bmName"), name_en: g("bmEn"), price: g("bmPrice"), desc: g("bmDesc"), desc_en: g("bmDescEn"), ...($("#bmTk") ? { tk: g("bmTk") } : {}),
       ...(b.row ? { op: "update_item", row: b.row, was: b.was } : { op: "add_item", section_row: b.sec }) }
     : { name: g("bmName"), name_en: g("bmEn"), ...(b.row ? { op: "rename_section", row: b.row, was: b.was } : { op: "add_section" }) };
   if (!body.name.trim()) return toast("Впиши название");
