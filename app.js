@@ -1947,9 +1947,42 @@ function renderProfile() {
     <div class="stat"><span>В таблице чаевых</span><span>${h(S.me.tips_name || "—")}</span></div>
     <div class="muted small" style="margin-top:10px">Роль и имена назначает владелец. Если что-то не так — напиши ему.</div></div>
     ${S.me.can_email ? '<div class="card" id="mailCard"><div class="loader"></div></div>' : ""}
-    <div class="muted small" style="text-align:center">Telegram: ${h(S.me.tg_name)} · ID ${S.me.id}</div>`;
+    ${S.me.no_tg ? `<div class="card" id="tgCard"><h2>Telegram</h2><div class="muted small">Вы вошли без Telegram. Привяжите его — и приложение откроется и из бота; всё (роль, часы, права) останется у вас.</div>
+      <button class="btn" data-act="tgLink" style="margin-top:8px">Привязать Telegram</button></div>
+      <div class="muted small" style="text-align:center">Вход без Telegram</div>`
+      : `<div class="muted small" style="text-align:center">Telegram: ${h(S.me.tg_name)} · ID ${S.me.id}</div>`}`;
   if (S.me.can_email) mailLoad();
 }
+// ---------- профиль: привязать Telegram (для входа без Telegram) ----------
+ACT.tgLink = async (ds, el) => {
+  el.disabled = true;
+  let r;
+  try { r = await api("tg_link_start"); } catch (e) { toast(e.message); el.disabled = false; return; }
+  const box = $("#tgCard");
+  if (!box) return;
+  box.innerHTML = `<h2>Привязать Telegram</h2>
+    <ol class="wl-steps"><li><a class="btn" href="${h(r.link)}" target="_blank" rel="noopener">Открыть бота @${h(r.bot)}</a></li>
+      <li>В боте нажмите «Запустить» (Start).</li><li>Вернитесь сюда — страница обновится сама.</li></ol>
+    ${r.bot_online ? "" : '<div class="small" style="color:var(--danger)">Бот сейчас не на связи — он ответит, когда включится.</div>'}
+    <div class="muted small" id="tgState">Жду, пока бот ответит…</div>
+    <div class="muted small" style="margin-top:4px">Ссылка одноразовая и действует 15 минут.</div>
+    <div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="tgLinkStop">Отмена</button></div>`;
+  const t0 = Date.now(), until = t0 + (r.ttl || 900) * 1000;
+  clearInterval(S.tgPoll);
+  S.tgPoll = setInterval(async () => {
+    if (!$("#tgCard")) { clearInterval(S.tgPoll); return; }
+    if (Date.now() > until) { clearInterval(S.tgPoll); renderProfile(); toast("Ссылка устарела — нажмите «Привязать Telegram» ещё раз"); return; }
+    if (Date.now() - t0 > 90000 && $("#tgState")) $("#tgState").textContent = "Бот пока не ответил. Проверьте, что нажали «Запустить». Если бота ещё не обновили для привязки — она заработает позже.";
+    let me;
+    try { me = await api("me"); } catch (e) { return; }
+    if (me.no_tg) return;
+    clearInterval(S.tgPoll);
+    try { if (WEBS) localStorage.setItem(WEB_KEY, JSON.stringify({ session: WEBS.session, uid: me.id })); } catch (e) {}
+    toast("Telegram привязан");
+    location.reload();
+  }, 3000);
+};
+ACT.tgLinkStop = () => { clearInterval(S.tgPoll); renderProfile(); };
 // ---------- профиль: почта для входа без Telegram ----------
 async function mailLoad() {
   let st;
@@ -1967,7 +2000,7 @@ function mailDraw(st) {
   box.innerHTML = `<h2>Почта для входа без Telegram</h2>
     ${st.email ? `<div class="stat"><span>${h(st.email)}</span><span class="tag ${st.verified ? "ok" : "warn"}">${st.verified ? "подтверждена" : "не подтверждена"}</span></div>
       ${st.verified ? "" : '<div class="muted small">Подтвердится первым входом по этой почте.</div>'}
-      <div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="mailChange">Сменить</button><button class="btn danger" data-act="mailUnbind">Отвязать</button></div>
+      <div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="mailChange">Сменить</button>${S.me.no_tg ? "" : '<button class="btn danger" data-act="mailUnbind">Отвязать</button>'}</div>
       <div class="stat" style="margin-top:14px"><span>Пароль</span><span class="tag ${st.has_password ? "ok" : "warn"}">${st.has_password ? "задан" : "не задан"}</span></div>
       <div class="muted small">${st.has_password ? "Входите по почте и паролю — без кода." : "Задайте пароль, чтобы входить без кода из письма."}</div>
       <div class="btns" style="margin-top:8px"><button class="btn ${st.has_password ? "ghost" : ""}" data-act="passForm">${st.has_password ? "Сменить пароль" : "Задать пароль"}</button>${st.has_password ? '<button class="btn danger" data-act="passClear">Убрать</button>' : ""}</div>`
@@ -3385,7 +3418,7 @@ function userTag(u) {
   if (u.fired) return `<span class="tag bad">уволен ${h(u.fired.slice(8, 10) + "." + u.fired.slice(5, 7))}</span>`;
   if (u.status === "rejected") return '<span class="tag bad">закрыт</span>';
   if (isVisitorRow(u)) return '<span class="tag">гостевой вход</span>';
-  return `<span class="tag">${h(u.role || cfg().guest_role)}</span>`;
+  return `<span class="tag">${h(u.role || cfg().guest_role)}</span>${u.no_tg ? ' <span class="tag warn">без Telegram</span>' : ""}`;
 }
 function renderAdminList(cat) {
   const c = ADMIN_CATS[cat], withSearch = cat === "users";
@@ -3533,7 +3566,7 @@ function drawInvites() {
   box.innerHTML = `<button class="btn" data-act="invNew" style="margin-bottom:10px">＋ Сотрудник</button>
     ${list.length ? `<div class="card" style="padding:0"><div class="muted small" style="padding:12px 14px 0"><b>✉️ Приглашены</b> · ${list.length}</div><div class="list" style="margin:0">${list.map(i => `<div class="item tap" data-act="invShow" data-code="${h(i.code)}">
       <div class="ava">${h(initials(i.name))}</div><div class="grow"><div class="t">${h(i.name)}</div>
-      <div class="s"><span class="tag">${h(i.role)}</span> ждёт · до ${h(invDay(i.expires))}</div></div>
+      <div class="s"><span class="tag">${h(i.role)}</span> ${i.via === "mail" ? "✉️ по почте · " : ""}ждёт · до ${h(invDay(i.expires))}</div></div>
       <button class="btn sm danger" style="flex:none" data-act="invCancel" data-code="${h(i.code)}" aria-label="Отменить приглашение">✕</button></div>`).join("")}</div></div>` : ""}`;
 }
 async function loadInvites() {
@@ -3566,19 +3599,21 @@ async function renderInviteForm() {
     try { roles = (await api("admin_rates")).roles.map(r => ({ role: r.role, rate: r.rate, coef: 1 })); } catch (e2) { return fail(e2); }
   }
   S.invRoles = roles;
-  view.innerHTML = `<div class="card">
+  S.invVia = "telegram";
+  view.innerHTML = `<div class="seg" id="ivVia"><button data-act="ivVia" data-v="telegram" class="on">Telegram</button><button data-act="ivVia" data-v="mail">Почта</button></div>
+    <div class="card">
     <label class="l" style="margin-top:0">Имя</label><input class="f" id="ivName" autocomplete="off" placeholder="Иван Котов" maxlength="80">
     <label class="l">Роль</label><select class="f" id="ivRole">${roles.map(r => `<option>${h(r.role)}</option>`).join("")}</select>
     <label class="l">Телефон <span class="muted small">(для графика, не обязательно)</span></label><input class="f" id="ivPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="+7 900 000-00-00">
     <label class="l">Имя в таблице чаевых</label><input class="f" id="ivTips" autocomplete="off" maxlength="80" placeholder="как в таблице">
-    <label class="l">Почта для входа без Telegram <span class="muted small">(не обязательно)</span></label><input class="f" id="ivEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="name@example.com">
+    <label class="l" id="ivEmailL">Почта для входа без Telegram <span class="muted small">(не обязательно)</span></label><input class="f" id="ivEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="name@example.com">
     ${S.me.is_owner ? `<div class="row" style="margin-top:10px;gap:10px"><div class="grow"><label class="l" style="margin-top:0">Ставка, ₽/ч</label><input class="f num" id="ivRate" type="number" inputmode="decimal" min="0" step="10"></div>
       <div class="grow"><label class="l" style="margin-top:0">Коэффициент</label><input class="f num" id="ivCoef" type="number" inputmode="decimal" min="0" max="10" step="0.1"></div></div>
     <div class="muted small" id="ivHint" style="margin-top:4px"></div>` : ""}
     <div class="row between" style="margin-top:14px"><div class="grow"><div class="t">Сразу добавить в график</div><div class="muted small">Текущий месяц и следующий, если лист уже есть</div></div>
       <label class="switch"><input type="checkbox" id="ivSched" checked><span></span></label></div>
     <button class="btn" data-act="invCreate" style="margin-top:14px">Создать приглашение</button></div>
-    <div class="muted small" style="text-align:center">Ссылку отправьте человеку — он откроет её в Telegram, и доступ откроется сам, без заявки.</div>`;
+    <div class="muted small" id="ivNote" style="text-align:center">Ссылку отправьте человеку — он откроет её в Telegram, и доступ откроется сам, без заявки.</div>`;
   const hint = () => {
     const r = roles.find(x => x.role === $("#ivRole").value) || {};
     if (!$("#ivRate")) return;
@@ -3591,27 +3626,42 @@ async function renderInviteForm() {
   $("#ivTips").addEventListener("input", () => { touched = true; });
   $("#ivName").addEventListener("input", e => { if (!touched) $("#ivTips").value = e.target.value; });  // пока имя в таблице не правили руками — то же, что имя
 }
+ACT.ivVia = (ds, el) => {
+  S.invVia = ds.v;
+  document.querySelectorAll("#ivVia button").forEach(b => b.classList.toggle("on", b.dataset.v === ds.v));
+  const mail = ds.v === "mail";
+  $("#ivEmailL").innerHTML = mail ? 'Почта человека <span class="muted small">(обязательно: на неё придёт письмо со ссылкой)</span>' : 'Почта для входа без Telegram <span class="muted small">(не обязательно)</span>';
+  $("#ivNote").textContent = mail ? "Человеку уйдёт письмо со ссылкой на приложение. Он введёт код из письма и придумает пароль — Telegram не нужен. Ссылка действует 7 дней."
+    : "Ссылку отправьте человеку — он откроет её в Telegram, и доступ откроется сам, без заявки.";
+  $("[data-act=invCreate]").textContent = mail ? "Отправить приглашение на почту" : "Создать приглашение";
+};
 ACT.invCreate = async (ds, el) => {
-  const name = $("#ivName").value.trim();
+  const name = $("#ivName").value.trim(), mail = S.invVia === "mail";
   if (!name) { toast("Впишите имя"); $("#ivName").focus(); return; }
+  if (mail && !MAIL_RE.test($("#ivEmail").value.trim())) { toast("Впишите почту человека"); $("#ivEmail").focus(); return; }
   el.disabled = true;
   const body = { name, role: $("#ivRole").value, phone: $("#ivPhone").value.trim(), tips_name: $("#ivTips").value.trim(),
     add_to_schedule: $("#ivSched").checked };
   if ($("#ivEmail").value.trim()) body.email = $("#ivEmail").value.trim();
+  if (mail) body.via = "mail";
   if ($("#ivRate")) { body.rate = $("#ivRate").value.trim(); body.coef = $("#ivCoef").value.trim(); }
   try {
     const r = await api("admin_invite_create", body);
     S.invs = [r.invite].concat((S.invs || []).filter(x => x.code !== r.invite.code));
-    renderInviteShow(r.invite, r.schedule);
+    renderInviteShow(r.invite, r.schedule, r.mail);
   } catch (e) { toast(e.message); el.disabled = false; }
 };
-function renderInviteShow(inv, sched) {
+function renderInviteShow(inv, sched, mail) {
   setHead("Приглашение", inv.name);
   const days = Math.max(1, Math.ceil((Date.parse(inv.expires) - Date.now()) / 864e5)), qr = QR.svg(inv.link);
   const sc = sched || null;
   view.innerHTML = `<div class="card"><div class="row" style="gap:12px"><div class="ava big">${h(initials(inv.name))}</div>
       <div class="grow"><h3>${h(inv.name)}</h3><div class="muted small">${h(inv.role)}${inv.phone ? " · " + h(inv.phone) : ""}</div></div></div>
     ${sc ? `<div class="small" style="margin-top:10px">${sc.months.length ? `📅 Добавлен в график: ${sc.months.map(h).join(", ")}` : "📅 В график не добавлен"}${sc.notes.length ? `<div class="muted small">${sc.notes.map(h).join("<br>")}</div>` : ""}</div>` : (inv.schedule && inv.schedule.length ? `<div class="small" style="margin-top:10px">📅 В графике: ${inv.schedule.map(h).join(", ")}</div>` : "")}</div>
+    ${inv.via === "mail" ? `<div class="card"><div class="t">✉️ Письмо на ${h(inv.email)}</div>
+      ${mail && !mail.sent ? `<div class="small" style="color:var(--danger);margin-top:4px">Письмо не ушло: ${h(mail.error || "ошибка")}. Приглашение сохранено — отправьте письмо ещё раз.</div>`
+        : `<div class="muted small" style="margin-top:4px">${mail ? "Письмо со ссылкой отправлено." : "Письмо со ссылкой отправлено при создании."} Человек откроет ссылку, введёт код из письма и задаст пароль.</div>`}
+      <button class="btn ghost" data-act="invResend" data-code="${h(inv.code)}" style="margin-top:8px">Отправить письмо ещё раз</button></div>` : ""}
     <div class="card"><label class="l" style="margin-top:0">Ссылка-приглашение</label>
       <div class="row"><input class="f" readonly id="ivLink" value="${h(inv.link)}"><button class="btn sm" data-act="invCopy">Скопировать</button></div>
       <button class="btn" data-act="invShare" style="margin-top:10px">Поделиться</button>
@@ -3619,9 +3669,16 @@ function renderInviteShow(inv, sched) {
       <div class="muted small" style="margin-top:12px">Ссылка действует ${days} ${days === 1 ? "день" : days < 5 ? "дня" : "дней"} (до ${h(invDay(inv.expires))}), одна на человека. Отменить можно в списке людей, в группе «Приглашены».</div></div>`;
   S.invCur = inv;
 }
+ACT.invResend = async (ds, el) => {
+  el.disabled = true;
+  try { S.invs = (await api("admin_invite_resend", { code: ds.code })).invites; toast("Письмо отправлено ещё раз"); }
+  catch (e) { toast(e.message); }
+  el.disabled = false;
+};
 ACT.invCopy = async () => toast((await copyText(S.invCur.link)) ? "Ссылка скопирована" : "Не получилось скопировать");
 ACT.invShare = async () => {
-  const inv = S.invCur, text = `${inv.name}, вас приглашают в приложение бара. Откройте ссылку в Telegram — доступ откроется сразу:`;
+  const inv = S.invCur, text = inv.via === "mail" ? `${inv.name}, вас приглашают в приложение бара. Откройте ссылку и зарегистрируйтесь по коду из письма:`
+    : `${inv.name}, вас приглашают в приложение бара. Откройте ссылку в Telegram — доступ откроется сразу:`;
   if (navigator.share) { try { await navigator.share({ text, url: inv.link }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
   const url = "https://t.me/share/url?url=" + encodeURIComponent(inv.link) + "&text=" + encodeURIComponent(text);
   if (tg && tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url);
@@ -4092,7 +4149,7 @@ function drawAdminUser(p) {
   const sn = u.schedule_name || sg.schedule_name || "", tn = u.tips_name || sg.tips_name || "";
   const rl = u.role && !isVipRole(u.role) ? u.role : (sg.role || u.role || "");
   const hint = (c, s) => !c && s ? ' <span class="tag warn">подсказка</span>' : "";
-  const status = u.fired ? `уволен · последняя смена ${h(human(u.fired))}` : u.owner ? "владелец" : ({ approved: "есть доступ", pending: "ждёт разрешения", rejected: "доступ закрыт" }[u.status] || "гостевой вход, без доступа");
+  const status = u.fired ? `уволен · последняя смена ${h(human(u.fired))}` : u.owner ? "владелец" : ({ approved: "есть доступ", pending: "ждёт разрешения", rejected: "доступ закрыт" }[u.status] || "гостевой вход, без доступа") + (u.no_tg ? " · без Telegram" : "");
   view.innerHTML = `<div class="card row" style="gap:12px"><div class="ava big">${h(initials(u.name))}</div>
     <div class="grow"><h3>${h(u.name || "Без имени")}</h3><div class="muted small">${u.username ? "@" + h(u.username) + " · " : ""}${status}</div></div></div>
     ${u.fired ? `<div class="card"><div class="muted small">Последняя роль: ${h(u.fired_role || u.role || "—")}. Ставка и имена в таблицах сохранены. «Вернуть» откроет доступ с этой ролью; в график человека добавьте сами («График → 👥 Люди»).</div>
@@ -4115,11 +4172,11 @@ function drawAdminUser(p) {
       <input class="f num" id="uRate" type="number" inputmode="numeric" min="0" step="10" value="${p.rate.personal ? p.rate.rate : ""}" placeholder="по роли: ${p.rate.role_rate || 0}">
       <div class="muted small" style="margin-top:4px">Пусто — ставка роли (Админ → Деньги → Ставка за час). Сейчас считает деньги официантов.</div>` : ""}
       <button class="btn" data-act="aSaveUser" data-id="${u.id}">Сохранить</button></div>
-    ${S.me.is_owner && !u.owner && u.status === "approved" ? `<div class="card row between"><div class="grow"><div class="t">💻 Вход с компьютера</div>
+    ${S.me.is_owner && !u.owner && !u.no_tg && u.status === "approved" ? `<div class="card row between"><div class="grow"><div class="t">💻 Вход с компьютера</div>
       <div class="muted small">Сможет открыть приложение в браузере через бота. Выключите — его входы на компьютерах закроются сразу.</div></div>
       <label class="switch"><input type="checkbox" id="uWeb" data-id="${u.id}" ${u.web ? "checked" : ""}><span></span></label></div>` : ""}
     ${u.status === "approved" && !u.owner && !u.fired && S.invs !== false && !isVipRole(u.role) ? `<div class="card"><div class="t">✉️ Почта для входа без Telegram</div>
-      <div class="muted small" style="margin:2px 0 6px">${u.email ? `<span class="tag ${u.email_verified ? "ok" : "warn"}">${u.email_verified ? "подтверждена" : "не подтверждена"}</span> ${u.email_verified ? "" : "Подтвердится первым входом."}` : "Не привязана."} Войти по ней можно под этим человеком, права те же.</div>
+      <div class="muted small" style="margin:2px 0 6px">${u.email ? `<span class="tag ${u.email_verified ? "ok" : "warn"}">${u.email_verified ? "подтверждена" : "не подтверждена"}</span> ${u.email_verified ? "" : "Подтвердится первым входом."}` : "Не привязана."} ${u.no_tg ? "Это его единственный вход (Telegram не привязан): убрать почту нельзя." : "Войти по ней можно под этим человеком, права те же."}</div>
       <div class="row" style="gap:8px"><input class="f grow" id="uEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="name@example.com" value="${h(u.email || "")}">
       <button class="btn sm" data-act="aSaveEmail" data-id="${u.id}">Сохранить</button></div></div>` : ""}
     ${u.status === "approved" && !u.owner && !u.fired && S.invs !== false && !isVipRole(u.role) && u.email ? `<div class="card row between"><div class="grow"><div class="t">🔒 Пароль для входа</div>
@@ -5386,6 +5443,64 @@ ACT.webStart = async (ds, el) => {
 };
 ACT.webCancel = () => renderLogin();
 
+// ---------- приглашение по почте: регистрация без Telegram ----------
+const INV_CODE = (() => { const c = new URLSearchParams(location.search).get("inv") || ""; return /^\w{16,64}$/.test(c) ? c : ""; })();
+const homeUrl = () => location.pathname + (SRV ? `?s=${SRV}` : "");
+async function renderInvitePage() {
+  S.webOut = true;
+  $("#tabs").style.display = "none";
+  setHead("Приглашение", "");
+  view.innerHTML = `<div class="card weblogin"><div class="loader"></div></div>`;
+  let d;
+  try { d = await api("notg_invite_info", { code: INV_CODE }); }
+  catch (e) {
+    view.innerHTML = `<div class="card weblogin"><div class="wl-ic">😕</div><h3>Приглашение не подошло</h3><p class="muted">${h(e.message)}</p>
+      <a class="btn ghost" href="${h(homeUrl())}">Войти в приложение</a></div>`;
+    return;
+  }
+  S.inv = d; document.title = d.bar;
+  setHead(d.bar, "приглашение");
+  view.innerHTML = `<div class="card weblogin"><div class="wl-ic">👋</div><h3>Приглашение в ${h(d.bar)} · ${h(d.role)}</h3>
+    <label class="l" style="text-align:left">Ваше имя</label><input class="f" id="rgName" maxlength="80" autocomplete="name" value="${h(d.name)}">
+    <label class="l" style="text-align:left">Почта</label><input class="f" id="rgEmail" readonly disabled value="${h(d.email)}">
+    <button class="btn" data-act="rgSend" style="margin-top:12px">Получить код</button>
+    <div class="muted small" style="margin-top:8px">Код придёт на эту почту. Telegram не нужен.</div></div>`;
+}
+ACT.rgSend = async (ds, el) => {
+  const nameEl = $("#rgName");
+  if (nameEl) { S.rgName = nameEl.value.replace(/\s+/g, " ").trim(); if (!S.rgName) { toast("Впишите имя"); return; } }
+  if (el.disabled) return;
+  el.disabled = true;
+  try { await api("notg_register_start", { code: INV_CODE }); }
+  catch (e) { toast(e.message); el.disabled = false; return; }
+  const d = S.inv;
+  view.innerHTML = `<div class="card weblogin"><div class="wl-ic">✉️</div><h3>Код и пароль</h3>
+    <p class="muted">Код отправлен на <b>${h(d.email)}</b>, действует 10 минут. Проверьте и папку «Спам».</p>
+    <input class="f wl-code num" id="rgCode" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" placeholder="······" style="text-align:center;font-size:28px;letter-spacing:.3em">
+    <div style="margin-top:10px">${pwField("rgPw", "new-password", "Придумайте пароль (от 4 символов)")}</div>
+    <div style="margin-top:8px">${pwField("rgPw2", "new-password", "Пароль ещё раз")}</div>
+    <button class="btn" data-act="rgGo" style="margin-top:12px">Создать вход</button>
+    <button class="btn ghost" id="rgResend" data-act="rgSend" disabled>Отправить код ещё раз</button></div>`;
+  mailResendTimer("#rgResend", 60);
+  $("#rgPw2").addEventListener("keydown", e => { if (e.key === "Enter") ACT.rgGo({}, $("[data-act=rgGo]")); });
+  $("#rgCode").focus();
+};
+ACT.rgGo = async (ds, el) => {
+  const code = $("#rgCode").value.replace(/\D/g, ""), a = $("#rgPw").value, b = $("#rgPw2").value;
+  if (code.length !== 6) { toast("Код — 6 цифр"); return; }
+  if (a.length < 4) { toast("Пароль короче 4 символов"); return; }
+  if (a !== b) { toast("Пароли не совпадают"); return; }
+  if (el.disabled) return;
+  el.disabled = true; el.textContent = "Создаю…";
+  try {
+    const r = await api("notg_register_confirm", { code: INV_CODE, mail_code: code, password: a, name: S.rgName || "", device: webDevice() });
+    try { localStorage.setItem(WEB_KEY, JSON.stringify({ session: r.session, uid: r.uid })); } catch (e) {}
+    clearInterval(S.mailTimer);
+    el.textContent = "Открываю…";
+    location.replace(homeUrl());
+  } catch (e) { toast(e.message); el.disabled = false; el.textContent = "Создать вход"; }
+};
+
 /** «Ещё» → «Компьютер»: как открыть в браузере, где уже вошли, выйти. */
 async function renderWeb() {
   setHead("Компьютер", "приложение в браузере");
@@ -5477,6 +5592,7 @@ function prefetch() {
     $("#top").insertAdjacentHTML("afterbegin", '<button id="webBack" class="webback" hidden aria-label="Назад">‹ Назад</button>');
     $("#webBack").addEventListener("click", back);
     document.addEventListener("keydown", e => { if (e.key === "Escape" && S.stack.length && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) back(); });
+    if (INV_CODE && SRV) { renderInvitePage(); return; }  // ссылка из письма: регистрация без Telegram
     if (!WEBS) { renderLogin(); return; }
   }
   const cachedMe = LS.get("me");
