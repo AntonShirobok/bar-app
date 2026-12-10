@@ -1728,12 +1728,30 @@ function seSelTargets() { return [...S.se.sel].map(k => { const [r, d] = k.split
 })();
 
 // --- выбор смены ---
+const seNorm = v => String(v || "").trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
+/** Шаблоны раздела: свои, иначе общие (если владелец их задавал), иначе частые смены раздела из листа. */
+function sePresetsOf(name) {
+  const d = S.se.d, by = d.presets_by_section || {}, own = (d.presets_custom_sections || []).some(x => seNorm(x) === seNorm(name));
+  if (own || !d.presets_custom) { const k = Object.keys(by).find(x => seNorm(x) === seNorm(name)); if (k && by[k].length) return by[k]; }
+  return d.presets || [];
+}
+/** Группы шаблонов для выбранных клеток: по разделам тех, кого выделили (без повторов). */
+function sePresetGroups(targets) {
+  const seen = new Set(), out = [];
+  targets.forEach(t => {
+    const sc = S.se.d.sections.find(x => x.people.some(p => p.row === t.row));
+    if (!sc || seen.has(sc.row)) return;
+    seen.add(sc.row); out.push({ name: sc.name, list: sePresetsOf(sc.name) });
+  });
+  return out.length ? out : [{ name: "", list: S.se.d.presets || [] }];
+}
 function sePicker(targets) {
   const se = S.se, d = se.d, one = targets.length === 1;
   const p0 = sePersonAt(targets[0].row);
   if (!p0) return toast("График изменился — обнови экран");
   const cur = one ? (p0.shifts[targets[0].day] || "") : "";
-  se.pk = { targets, wd: new Set() };
+  const groups = sePresetGroups(targets);
+  se.pk = { targets, wd: new Set(), groups };
   const title = one ? `${p0.name} · ${human(seIso(targets[0].day))}` : `Выбрано ${targets.length} ${plural(targets.length, "клетка", "клетки", "клеток")}`;
   const [a, b] = /^(\d{2}:\d{2})-(\d{2}:\d{2})$/.test(cur) ? cur.split("-") : ["15:00", "01:00"];
   const bg = document.createElement("div");
@@ -1741,8 +1759,11 @@ function sePicker(targets) {
   bg.innerHTML = `<div class="sesheet" role="dialog" aria-label="Смена"><div class="row between"><h3 style="margin:0">${h(title)}</h3>
       <button class="btn ghost sm" data-act="sePickClose" aria-label="Закрыть">✕</button></div>
     ${one ? `<div class="muted small" style="margin:2px 0 8px">Сейчас: ${cur ? h(cur) : "пусто"}</div>` : `<div style="height:8px"></div>`}
-    <div class="sechips">${d.presets.map((v, i) => `<button class="chip ${v === cur ? "on" : ""}" data-act="sePickVal" data-i="${i}">${h(v)}</button>`).join("")}
-      <button class="chip" data-act="sePickVal" data-i="-1">Выходной</button></div>
+    ${groups.length > 1 ? groups.map((g, gi) => `<div class="muted small" style="margin:6px 0 2px">${h(g.name)}</div>
+      <div class="sechips">${g.list.map((v, i) => `<button class="chip" data-act="sePickVal" data-g="${gi}" data-i="${i}">${h(v)}</button>`).join("") || `<span class="muted small">Шаблонов нет</span>`}</div>`).join("")
+      + `<div class="sechips" style="margin-top:6px"><button class="chip" data-act="sePickVal" data-i="-1">Выходной</button></div>`
+      : `<div class="sechips">${groups[0].list.map((v, i) => `<button class="chip ${v === cur ? "on" : ""}" data-act="sePickVal" data-g="0" data-i="${i}">${h(v)}</button>`).join("")}
+      <button class="chip" data-act="sePickVal" data-i="-1">Выходной</button></div>`}
     <label class="l">Своё время</label>
     <div class="row" style="gap:8px">${timeSel("seA", a)}<span>–</span>${timeSel("seB", b)}<button class="btn sm" data-act="sePickTime">Поставить</button></div>
     <label class="l" for="seTxt">Или текст (до 40 символов)</label>
@@ -1755,7 +1776,7 @@ function sePicker(targets) {
 function sePickClose() { const el = $("#sePick"); if (el) el.remove(); if (S.se) S.se.pk = null; }
 ACT.sePickClose = sePickClose;
 ACT.sePickWd = (ds, el) => { const w = S.se.pk.wd; if (w.has(ds.w)) w.delete(ds.w); else w.add(ds.w); el.classList.toggle("on", w.has(ds.w)); };
-ACT.sePickVal = ds => { const i = Number(ds.i); sePickDone(i < 0 ? "" : S.se.d.presets[i]); };
+ACT.sePickVal = ds => { const i = Number(ds.i); sePickDone(i < 0 ? "" : S.se.pk.groups[Number(ds.g || 0)].list[i]); };
 ACT.sePickTime = () => sePickDone(`${timeVal("seA")}-${timeVal("seB")}`);
 ACT.sePickText = () => { const v = $("#seTxt").value.trim(); if (!v) return toast("Впиши текст или нажми «Выходной»"); sePickDone(v); };
 function sePickDone(value) {
@@ -1931,37 +1952,67 @@ ACT.ssDel = async (ds, el) => {
 };
 
 // --- шаблоны смен ---
-ACT.sePresets = () => { S.spr = S.se.d.presets.slice(); push(renderSchedPresets); };
-function renderSchedPresets() {
-  const list = S.spr, custom = S.se.d.presets_custom;
-  setHead("Шаблоны смен", "быстрый выбор");
-  view.innerHTML = `<div class="card"><div class="muted small" style="margin-bottom:8px">Эти кнопки появляются, когда выбираешь смену. ${custom ? "" : "Сейчас — самые частые смены из листа."} Не больше 12.</div>
-    <div class="list">${list.length ? list.map((v, i) => `<div class="item"><div class="grow"><div class="t num">${h(v)}</div></div>
-      <button class="btn ghost sm" data-act="sprDel" data-i="${i}" aria-label="Убрать">✕</button></div>`).join("") : `<div class="muted small" style="padding:8px 14px">Шаблонов нет</div>`}</div>
+ACT.sePresets = () => {
+  const d = S.se.d, by = d.presets_by_section || {}, cs = d.presets_custom_sections || [];
+  S.spr = {
+    secs: d.sections.map(sc => ({ name: sc.name, list: (by[sc.name] || []).slice(), custom: cs.some(x => seNorm(x) === seNorm(sc.name)) })),
+    common: { list: (d.presets || []).slice(), custom: !!d.presets_custom },
+  };
+  push(renderSchedPresets);
+};
+/** Карточка шаблонов: g — номер раздела, -1 — общие. */
+function sprCard(c, g, title, hint, resetText) {
+  return `<div class="card"><h3 style="margin:0 0 2px">${h(title)}</h3><div class="muted small" style="margin-bottom:8px">${hint}</div>
+    <div class="list">${c.list.length ? c.list.map((v, i) => `<div class="item"><div class="grow"><div class="t num">${h(v)}</div></div>
+      <button class="btn ghost sm" data-act="sprDel" data-g="${g}" data-i="${i}" aria-label="Убрать">✕</button></div>`).join("") : `<div class="muted small" style="padding:8px 14px">Шаблонов нет</div>`}</div>
     <label class="l">Добавить время</label>
-    <div class="row" style="gap:8px">${timeSel("sprA", "15:00")}<span>–</span>${timeSel("sprB", "01:00")}<button class="btn sm" data-act="sprAddTime">＋</button></div>
-    <label class="l" for="sprTxt">Или текст</label>
-    <div class="row" style="gap:8px"><input class="f" id="sprTxt" maxlength="40" autocomplete="off" placeholder="например, отпуск"><button class="btn sm" data-act="sprAddText">＋</button></div>
-    <button class="btn" data-act="sprSave" style="margin-top:12px">Сохранить</button>
-    ${custom ? `<button class="btn ghost" data-act="sprReset">Вернуть частые из листа</button>` : ""}</div>`;
+    <div class="row" style="gap:8px">${timeSel("sprA" + g, "15:00")}<span>–</span>${timeSel("sprB" + g, "01:00")}<button class="btn sm" data-act="sprAddTime" data-g="${g}">＋</button></div>
+    <label class="l" for="sprTxt${g}">Или текст</label>
+    <div class="row" style="gap:8px"><input class="f" id="sprTxt${g}" maxlength="40" autocomplete="off" placeholder="например, отпуск"><button class="btn sm" data-act="sprAddText" data-g="${g}">＋</button></div>
+    <button class="btn" data-act="sprSave" data-g="${g}" style="margin-top:12px">Сохранить</button>
+    ${c.custom ? `<button class="btn ghost" data-act="sprReset" data-g="${g}">${resetText}</button>` : ""}</div>`;
 }
-function sprAdd(v) {
+function renderSchedPresets() {
+  const spr = S.spr;
+  setHead("Шаблоны смен", "по разделам");
+  view.innerHTML = `<div class="muted small" style="margin:0 2px 8px">Эти кнопки появляются, когда выбираешь смену у человека из раздела. Не больше 12 на раздел.</div>`
+    + spr.secs.map((c, g) => sprCard(c, g, c.name, c.custom ? "Свои шаблоны раздела." : "Сейчас — самые частые смены раздела из листа.", "Сбросить к частым")).join("")
+    + sprCard(spr.common, -1, "Общие", spr.common.custom ? "Для разделов без своих шаблонов." : "Сейчас — самые частые смены из листа. Для разделов без своих шаблонов.", "Вернуть частые из листа");
+}
+const sprOf = ds => Number(ds.g) < 0 ? S.spr.common : S.spr.secs[Number(ds.g)];
+function sprAdd(ds, v) {
   v = String(v).trim();
   if (!v) return;
-  if (S.spr.includes(v)) return toast("Такой уже есть");
-  if (S.spr.length >= 12) return toast("Не больше 12 шаблонов");
-  S.spr.push(v); renderSchedPresets();
+  const c = sprOf(ds);
+  if (c.list.includes(v)) return toast("Такой уже есть");
+  if (c.list.length >= 12) return toast("Не больше 12 шаблонов");
+  c.list.push(v); renderSchedPresets();
 }
-ACT.sprAddTime = () => sprAdd(`${timeVal("sprA")}-${timeVal("sprB")}`);
-ACT.sprAddText = () => sprAdd($("#sprTxt").value);
-ACT.sprDel = ds => { S.spr.splice(Number(ds.i), 1); renderSchedPresets(); };
+ACT.sprAddTime = ds => sprAdd(ds, `${timeVal("sprA" + ds.g)}-${timeVal("sprB" + ds.g)}`);
+ACT.sprAddText = ds => sprAdd(ds, $("#sprTxt" + ds.g).value);
+ACT.sprDel = ds => { sprOf(ds).list.splice(Number(ds.i), 1); renderSchedPresets(); };
+/** После ответа сервера обновляем только ту карточку, что сохраняли; несохранённые правки других не теряем. */
+function sprSync(ds, r) {
+  const g = Number(ds.g), cs = r.presets_custom_sections || [];
+  if (g < 0) S.spr.common = { list: (r.presets || []).slice(), custom: !!r.presets_custom };
+  else {
+    const c = S.spr.secs[g];
+    c.list = ((r.presets_by_section || {})[c.name] || []).slice();
+    c.custom = cs.some(x => seNorm(x) === seNorm(c.name));
+  }
+  renderSchedPresets();
+}
 ACT.sprSave = async (ds, el) => {
-  const r = await seCall({ op: "presets", list: S.spr }, el);
-  if (r) { toast("Сохранено"); back(); }
+  const c = sprOf(ds), body = { op: "presets", list: c.list };
+  if (Number(ds.g) >= 0) body.section = c.name;
+  const r = await seCall(body, el);
+  if (r) { toast("Сохранено"); sprSync(ds, r); }
 };
 ACT.sprReset = async (ds, el) => {
-  const r = await seCall({ op: "presets", list: [] }, el);
-  if (r) { toast("Шаблоны вернулись к частым сменам"); back(); }
+  const body = { op: "presets", list: [] };
+  if (Number(ds.g) >= 0) body.section = sprOf(ds).name;
+  const r = await seCall(body, el);
+  if (r) { toast(Number(ds.g) >= 0 ? "Шаблоны раздела вернулись к частым" : "Шаблоны вернулись к частым сменам"); sprSync(ds, r); }
 };
 
 // ---------- админка: что показывать в меню ----------
