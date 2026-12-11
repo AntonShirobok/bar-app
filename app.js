@@ -44,7 +44,7 @@ const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "�
 const MGEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 
 const S = { me: null, tab: "home", tk: null, stack: [], sched: { offset: 0, day: null }, menuMode: "bar",
-            money: { offset: 0, week: 0 }, tkf: { sheet: 0, q: "", pf: false }, alFilter: new Set() };
+            money: { offset: 0, week: 0 }, tkf: { sheet: 0, q: "", pf: false }, stockAll: false, alFilter: new Set() };
 
 /**
  * id скрипта заведения из ссылки (?s=…): страница общая для всех заведений. Берём только скрипт Google.
@@ -81,6 +81,8 @@ const canEd = k => !!(S.me && (S.me.is_owner || (S.me.perms && S.me.perms[k])));
  * сотрудник без Telegram, push; venue — заведение по шаблону (у Bus false: приглашения без ставки и графика, без увольнения).
  * Сервер без feat (старый) — как раньше: у страницы заведения (?s=) всё включено, у Bus — выключено.
  */
+/** Заведение по шаблону (feat.venue). У Bus всё, что добавили заведения (редакторы, сток по-новому, ставки, увольнение), скрыто: экран как в miniapp main. */
+const venue = () => !!feat().venue;
 const feat = () => (S.me && S.me.feat) || { perms: !!SRV, login: !!SRV, push: !!SRV, venue: !!SRV };
 /** Как называть гостевую роль коротко («В ВИП») и во множественном числе («ВИП-гости»). */
 const guestShort = () => cfg().guest_role === "ВИП-гость" ? "ВИП" : "гости";
@@ -326,7 +328,10 @@ function drawHome(d) {
   const qa = [];
   if (d.waiter) qa.push(`<div class="card tapcard qa" data-act="wDay"><span class="qa-ic">💵</span><b>Чаевые за смену</b><small class="muted">и время, если не как в графике</small></div>`);
   if (S.me.can_hours && mod("hours")) qa.push(`<div class="card tapcard qa" data-act="hoursForm"><span class="qa-ic">🕒</span><b>Записать часы</b><small class="muted">за смену</small></div>`);
-  if (d.stock_to_make !== undefined && mod("stock") && S.me.role === "бармен") {
+  if (d.stock_to_make !== undefined && mod("stock") && S.me.role === "бармен" && !venue()) {  // Bus: плитка «Заготовки», как было
+    qa.push(`<div class="card tapcard qa" data-act="openStock"><span class="qa-ic">🧪</span><b>Заготовки</b>
+    <small style="color:${d.stock_to_make ? "var(--warn)" : "var(--ok)"}">${d.stock_to_make ? `нужно ${d.stock_to_make} поз.` : "всё есть"}</small></div>`);
+  } else if (d.stock_to_make !== undefined && mod("stock") && S.me.role === "бармен") {
     const mk = d.stock_to_make, od = d.stock_to_order || 0;  // у заведений: заготовки (в техкартах) и покупное (заказ); у Bus — одним счётчиком
     const txt = d.stock_to_order === undefined ? (mk ? `нужно ${mk} поз.` : "всё есть")
       : [mk ? `сделать ${mk} ${plural(mk, "заготовку", "заготовки", "заготовок")}` : "", od ? `заказать ${od}` : ""].filter(Boolean).join(" · ") || "всё есть";
@@ -667,7 +672,7 @@ ACT.calendar = async (ds, el) => {
 async function loadTK() {
   if (!S.tk) S.tk = await api("tk");
   // владелец: данные для правки (с номерами строк); ошибка («правится в таблице») — кнопок правки нет
-  if (canEd("edit_tk") && S.tkAdm === undefined) S.tkAdm = await api("admin_tk").catch(() => false);
+  if (venue() && canEd("edit_tk") && S.tkAdm === undefined) S.tkAdm = await api("admin_tk").catch(() => false);
   return S.tk;
 }
 async function renderTK() {
@@ -715,9 +720,9 @@ function drawTKList() {
   stkBind();
 }
 /** Заведения: заготовки стока (связаны с ТК по названию), остатки правят бармены. */
-const prepItems = () => S.stock && S.stock.venue && S.stock.editable_have ? S.stock.items.filter(i => i.link) : [];
+const prepItems = () => venue() && S.stock && S.stock.venue && S.stock.editable_have ? S.stock.items.filter(i => i.link) : [];
 async function stkLoadForTK() {
-  if (!mod("stock") || (S.stock && Date.now() - (S.stockT || 0) < 30000)) return;
+  if (!venue() || !mod("stock") || (S.stock && Date.now() - (S.stockT || 0) < 30000)) return;
   try { S.stock = await api("stock"); S.stockT = Date.now(); } catch (e) { /* стока нет или нет доступа — блок просто не показываем */ }
 }
 /** «Нужно сделать»: заготовки с make > 0 (и те, что трогали только что — чтобы строка не прыгала). */
@@ -761,7 +766,7 @@ function renderRecipe(id, calc) {
   const amounts = vol ? scale(r, vol) : r.ing.map(i => i.amount);
   let html = si ? `<div class="card soft"><div class="row between" style="margin-bottom:4px"><div class="muted small">Остаток · держать ${stkQty(si.need ?? 0) || 0} ${h(si.unit)}</div><span class="muted small" id="stkStat" style="min-height:1.2em"></span></div>
       ${stkRow(si, true, stkState(), "card")}${c.note ? `<div class="muted small" style="margin-top:6px">${h(c.note)}</div>` : ""}</div>`
-    : c.stock && !(S.stock && S.stock.venue) ? `<div class="card soft"><div class="row between"><div><div class="muted small">Сток · ${h(c.stock.name)}</div>
+    : c.stock && !venue() ? `<div class="card soft"><div class="row between"><div><div class="muted small">Сток · ${h(c.stock.name)}</div>
       <div>Нужно сделать <b class="num">${fmt(c.stock.make)} ${h(c.stock.unit)}</b>${c.note ? ` <span class="muted small">— ${h(c.note)}</span>` : ""}</div></div>
       <button class="btn sm ghost" data-act="stockPick" data-n="${h(c.stock.name)}">Другая ТК</button></div></div>` : "";
   html += `<div class="card"><div class="row between"><h3>${r.pf ? "🧪 " : ""}${h(r.name)}</h3>${badge(r)}</div>
@@ -780,7 +785,7 @@ function renderRecipe(id, calc) {
   r.ing.forEach((i, n) => {
     const a = amounts[n];
     const name = i.link ? `<span class="pf" data-act="recipe" data-id="${i.link}">🧪 ${h(i.name)}</span>` : h(i.name);
-    html += `<tr><td>${name}${i.brand ? ` <span class="muted small">${h(i.brand)}</span>` : ""}</td><td class="r num">${a !== null && a !== undefined ? `${fmt(a)} ${h(i.unit)}` : '<span class="muted">—</span>'}</td></tr>`;
+    html += `<tr><td>${name}${venue() && i.brand ? ` <span class="muted small">${h(i.brand)}</span>` : ""}</td><td class="r num">${a !== null && a !== undefined ? `${fmt(a)} ${h(i.unit)}` : '<span class="muted">—</span>'}</td></tr>`;
   });
   html += `</table></div>`;
   if (r.method) html += `<div class="card"><h2>Приготовление</h2><div class="method">${h(r.method.trim())}</div></div>`;
@@ -1139,7 +1144,31 @@ const stkCnt = m => ((S.stock && S.stock.items) || []).filter(i => m === "make" 
 const stkMake = i => Math.max(0, (i.need || 0) - (i.have || 0));
 function stkItem(row) { return ((S.stock && S.stock.items) || []).find(x => x.row === row); }
 
+// Bus: сток как раньше («Заготовки», одним списком)
+async function renderStockBus() {
+  setHead("Заготовки", "Сток ПФ");
+  loading();
+  let d;
+  try { [d] = await Promise.all([api("stock"), loadTK()]); } catch (e) { return fail(e); }
+  S.stock = d;
+  const items = S.stockAll ? d.items : d.items.filter(i => i.make > 0);
+  const need = d.items.filter(i => i.make > 0).length;
+  let html = `${S.me.is_owner ? '<button class="btn ghost" data-act="open" data-s="orders" style="margin:0 0 10px">🧾 Собрать заказ поставщикам</button>' : ""}
+    <div class="seg"><button data-act="stockModeBus" data-a="0" class="${S.stockAll ? "" : "on"}">Нужно сделать · ${need}</button>
+    <button data-act="stockModeBus" data-a="1" class="${S.stockAll ? "on" : ""}">Весь сток</button></div>`;
+  if (!items.length) { view.innerHTML = html + `<div class="card">${empty("✅", "Всё есть, ничего делать не нужно")}</div>`; return; }
+  const groups = {};
+  for (const i of items) (groups[i.section] = groups[i.section] || []).push(i);
+  for (const [sec, list] of Object.entries(groups)) {
+    html += `<div class="card"><h2>${h(sec)}</h2><div class="list">${list.map(i => `<div class="item ${i.link ? "tap chev" : ""}" ${i.link ? `data-act="stockOpen" data-n="${h(i.name)}"` : ""}><div class="grow"><div class="t">${i.link ? "🧪 " : ""}${h(i.name)}</div>
+      <div class="s">есть ${fmt(i.have ?? 0) || 0} из ${fmt(i.need ?? 0) || 0} ${h(i.unit)}${i.link ? "" : ` · <span class="link" data-act="stockPick" data-n="${h(i.name)}">привязать ТК</span>`}</div></div>
+      ${i.make > 0 ? `<div class="right"><b class="num">${fmt(i.make)}</b> <span class="muted small">${h(i.unit)}</span></div>` : '<span class="tag ok">есть</span>'}</div>`).join("")}</div></div>`;
+  }
+  view.innerHTML = html;
+}
+ACT.stockModeBus = ds => { S.stockAll = ds.a === "1"; renderStockBus(); };
 async function renderStock() {
+  if (!venue()) return renderStockBus();
   setHead("Сток", "остатки, заказ");
   loading();
   let d;
@@ -1262,7 +1291,7 @@ function stkRow(i, edit, st, kind) {
       <button class="btn sm" data-act="stockMadeGo" data-row="${i.row}">Записать</button></div>` : ""}</div>`;
 }
 const stkMakeHtml = i => i.make > 0 ? `${i.link ? "Нужно сделать" : "Не хватает"} <b class="num">${stkQty(i.make)}</b> <span class="muted small">${h(i.unit)}</span>` : '<span class="tag ok">есть</span>';
-ACT.stockMode = ds => { const st = stkState(); st.mode = ds.a; st.made = 0; drawStock(); if (st.mode === "inv") { const f = view.querySelector("input.stk-have"); if (f) f.focus(); } };
+ACT.stockMode = ds => { if (!venue()) return ACT.stockModeBus(ds); const st = stkState(); st.mode = ds.a; st.made = 0; drawStock(); if (st.mode === "inv") { const f = view.querySelector("input.stk-have"); if (f) f.focus(); } };
 
 /** Поставить «есть» у позиции: на экране сразу, на сервер — пакетом через 600 мс. */
 function stkSet(row, value) {
@@ -1568,7 +1597,7 @@ function drawOrders() {
     html += `<div class="card"><div class="row between"><h2 style="margin:0">${h(s.name)}</h2><span class="muted small">${h(s.contact || "")}</span></div>
       <div class="list" style="margin-top:6px">${s.lines.map((l, li) => `<div class="item"><div class="grow"><div class="t">${h(l.name)}</div>
         <div class="s">нужно ${fmtNeed(l.need, l.unit)}${l.pack !== 1 || !l.pack_unit ? ` · фасовка ${fmt(l.pack)} ${h(l.pack_unit || "")}` : ""} · ${h(l.src.join(", "))}</div>
-        ${l.buy ? `<div class="small muted">${buyBreak(l.buy)}</div>` : ""}
+        ${venue() && l.buy ? `<div class="small muted">${buyBreak(l.buy)}</div>` : ""}
         ${l.mismatch ? '<div class="small" style="color:var(--warn)">единицы в «Закупке» не сходятся с ТК — проверь количество</div>' : ""}</div>
         <input class="f num" style="max-width:78px" type="number" inputmode="decimal" min="0" step="any" value="${S.ordQty[si + ":" + li]}" data-q="${si}:${li}">
         <span class="muted small" style="min-width:28px">${h(l.pack === 1 && l.pack_unit ? l.pack_unit : "уп.")}</span></div>`).join("")}</div>
@@ -1581,7 +1610,7 @@ function drawOrders() {
       Заготовка из стока без привязки к ТК заказывается целиком — привяжи ТК в «Заготовках», и она разложится на ингредиенты.</div>
       <div class="list">${d.unknown.map(u => `<div class="item"><div class="grow"><div class="t">${h(u.name)}${u.stock ? ' <span class="tag">из стока</span>' : ""}</div>
         <div class="s">нужно ${fmtNeed(u.need, u.unit)}${u.stock ? "" : ` · для ${h(u.src.join(", "))}`}</div>
-        ${u.buy ? `<div class="small muted">${buyBreak(u.buy)}</div>` : ""}</div></div>`).join("")}</div></div>`;
+        ${venue() && u.buy ? `<div class="small muted">${buyBreak(u.buy)}</div>` : ""}</div></div>`).join("")}</div></div>`;
   }
   if (d.own.length) html += `<div class="muted small" style="margin:0 4px 10px">Не заказываем («свой»): ${h(d.own.join(", "))}</div>`;
   view.innerHTML = html;
@@ -1693,7 +1722,7 @@ function menuRow(i, kitchen, anyPhoto) {
       ${line ? `<div class="muted small">${line}</div>` : ""}
       ${i.composition ? `<div class="s ${kitchen ? "clamp" : ""}">${h(i.composition)}</div>` : ""}
       ${alTags(i)}
-      ${i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:6px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
+      ${venue() && i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:6px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
     </div></div>`;
 }
 ACT.menuSec = ds => {
@@ -1718,7 +1747,7 @@ function renderDish(k) {
   view.innerHTML = `${i.photo ? `<img class="hero-photo" src="${h(photoSrc(i.photo, 1000))}" alt="${h(i.name)}">` : ""}
     <div class="card"><div class="row between" style="align-items:flex-start"><h3>${h(i.name)}</h3>${i.price ? `<b class="num" style="font-size:18px">${money(i.price)}</b>` : ""}</div>
       ${i.description ? `<div style="margin-top:6px">${h(i.description)}</div>` : ""}
-      ${i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:8px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
+      ${venue() && i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:8px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
       ${alTags(i)}${Object.keys(i.allergens_via || {}).length ? '<div class="muted small" style="margin-top:4px">' + Object.entries(i.allergens_via).map(([c, n]) => h(S.menu.titles[c]) + ' — из «' + h(n.join('», «')) + '»').join('; ') + '</div>' : ''}</div>
     <div class="card"><h2>Состав</h2><div>${i.composition ? linkify(i.composition, i.name) : "—"}</div>
       ${i.sauce ? `<h2 style="margin-top:12px">Соус</h2><div>${linkify(i.sauce, i.name)}</div>` : ""}</div>
@@ -1737,13 +1766,13 @@ function renderMore() {
   let html = "";
   if (S.me.can_bar) html += group("Бар", [
     mod("tk") && tile("tk", "🍸", "Тех. карты", "поиск, ПФ, батч"),
-    mod("stock") && tile("stock", "📦", "Сток", "остатки, заказ"),
+    mod("stock") && (venue() ? tile("stock", "📦", "Сток", "остатки, заказ") : tile("stock", "🧪", "Заготовки", "что сделать по стоку")),
     mod("guestshift") && tile("guest", "🎪", "Гостевая смена", "заказ и Excel")]);
   if (S.me.is_manager && !S.me.is_owner) html += group("Управление", [  // делегированная правка: только то, что владелец разрешил роли
-    canEd("edit_menu") && mod("menu") && tile("mgMenu", "🍽", "Меню", "позиции бара и кухни"),
-    canEd("edit_tk") && mod("tk") && tile("mgTk", "📋", "Техкарты", "рецепты и заготовки"),
-    canEd("edit_stock") && mod("stock") && tile("mgStock", "📦", "Сток", "список и заказ"),
-    canEd("edit_sched") && mod("schedule") && tile("mgSched", "🗓", "График", "править смены"),
+    venue() && canEd("edit_menu") && mod("menu") && tile("mgMenu", "🍽", "Меню", "позиции бара и кухни"),
+    venue() && canEd("edit_tk") && mod("tk") && tile("mgTk", "📋", "Техкарты", "рецепты и заготовки"),
+    venue() && canEd("edit_stock") && mod("stock") && tile("mgStock", "📦", "Сток", "список и заказ"),
+    venue() && canEd("edit_sched") && mod("schedule") && tile("mgSched", "🗓", "График", "править смены"),
     canEd("edit_staff") && tile("mgStaff", "👥", "Сотрудники", feat().login ? "доступ, роли, приглашения" : "доступ и роли")]);
   html += group("Моё", [
     S.me.can_hours && mod("hours") && tile("myhours", "🕒", "Мои часы", "смены по дням"),
@@ -2288,8 +2317,8 @@ const ADMIN_CATS = {
 };
 async function renderAdmin() {
   setHead("Админ");
-  if (mod("schedule") && S.schedEdOk === undefined) S.schedEdOk = LS.get("schedEdOk") === true;
-  const probe = mod("schedule") && !S.schedEdProbed;
+  if (venue() && mod("schedule") && S.schedEdOk === undefined) S.schedEdOk = LS.get("schedEdOk") === true;
+  const probe = venue() && mod("schedule") && !S.schedEdProbed;
   fresh("adm", "admin_overview", {}, d => { S.adm = d; drawAdminHome(); });
   // правка графика — только у заведений с шаблонной таблицей: ответ-ошибка — пункт не показываем
   if (probe) {
@@ -2313,9 +2342,9 @@ function drawAdminHome() {
     ${t("aCat", "closed", ADMIN_CATS.closed.icon, "Доступ закрыт", `${n("closed")} чел.`)}
     ${mod("checkin") && cfg().counters.length ? t("aSec", "counters", "🥃", "Счётчики", h(cfg().counters.map(c => c.title).join(", "))) : ""}
     ${mod("tips") || mod("salary") || mod("waiters") ? t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет") : ""}
-    ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", "Править и скрывать позиции") : ""}
-    ${mod("tk") ? t("aSec", "tk", "📋", "Техкарты", "Править рецепты и заготовки") : ""}
-    ${mod("schedule") && S.schedEdOk ? t("aSec", "sched", "🗓", "График · Править смены", "Смены, люди, шаблоны") : ""}
+    ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", venue() ? "Править и скрывать позиции" : "Скрыть разделы и позиции") : ""}
+    ${venue() && mod("tk") ? t("aSec", "tk", "📋", "Техкарты", "Править рецепты и заготовки") : ""}
+    ${venue() && mod("schedule") && S.schedEdOk ? t("aSec", "sched", "🗓", "График · Править смены", "Смены, люди, шаблоны") : ""}
     ${t("aSec", "settings", "🛠", "Настройки бара", "Название, разделы, роли")}
     ${t("aSec", "data", "⚙️", "Данные", a.bot_online ? "бот на связи" : "бот не на связи", !a.bot_online)}
   </div>`;
@@ -3020,15 +3049,16 @@ ACT.sprReset = async (ds, el) => {
 // ---------- админка: что показывать в меню ----------
 /** Разделы и позиции с переключателями: выключил — у всех пропало из меню (в таблицах ничего не меняется). */
 async function renderAdminMenu() {
-  setHead("Меню", "правка и показ");
+  setHead("Меню", venue() ? "правка и показ" : "что показывать");
   S.am = S.am || { mode: "bar", open: new Set() };
   if (!S.amData) loading();
   try { S.amData = await api("admin_menu"); } catch (e) { return fail(e); }
   // правка меню бара — только у заведений с шаблонной таблицей; ответ-ошибка («правится в таблице») — остаётся одно скрытие
-  try { S.amEdit = await api("admin_barmenu"); } catch (e) { S.amEdit = null; }
+  S.amEdit = null;
+  if (venue()) try { S.amEdit = await api("admin_barmenu"); } catch (e) { S.amEdit = null; }
   // правка меню кухни — так же, только у заведений с папкой; грузим, когда открыта вкладка «Кухня»
   S.amKit = undefined;
-  if (S.am.mode === "kitchen") try { S.amKit = await api("admin_kitchen"); } catch (e) { S.amKit = null; }
+  if (venue() && S.am.mode === "kitchen") try { S.amKit = await api("admin_kitchen"); } catch (e) { S.amKit = null; }
   drawAdminMenu();
 }
 function drawAdminMenu() {
@@ -3386,7 +3416,7 @@ async function kiUpload(e) {
 
 ACT.amMode = async ds => {
   S.am.mode = ds.m;
-  if (ds.m === "kitchen" && S.amKit === undefined) { loading(); try { S.amKit = await api("admin_kitchen"); } catch (e) { S.amKit = null; } }
+  if (venue() && ds.m === "kitchen" && S.amKit === undefined) { loading(); try { S.amKit = await api("admin_kitchen"); } catch (e) { S.amKit = null; } }
   drawAdminMenu();
 };
 ACT.amSec = ds => { if (S.am.open.has(ds.k)) S.am.open.delete(ds.k); else S.am.open.add(ds.k); drawAdminMenu(); };
@@ -3792,13 +3822,13 @@ function renderAdminMoney() {
   view.innerHTML = `<div class="card" style="padding:0"><div class="list" style="margin:0">
     ${mod("tips") ? `<div class="item tap chev" data-act="aOpen" data-s="tips"><div class="t">Неделя: к выдаче по всем</div></div>` : ""}
     ${mod("salary") ? `<div class="item tap chev" data-act="aOpen" data-s="salary"><div class="t">Зарплата всех за месяц</div></div>` : ""}
-    ${LS.get("payOk") === true ? `<div class="item tap chev" data-act="aPay"><div class="t">Ставки и чаевые</div><div class="s">ставки, «Взял», выручка, процент</div></div>` : ""}
-    ${mod("waiters") && LS.get("payOk") !== true ? `<div class="item tap chev" data-act="aRates"><div class="t">Ставка за час по ролям</div></div>` : ""}</div></div>
+    ${venue() && LS.get("payOk") === true ? `<div class="item tap chev" data-act="aPay"><div class="t">Ставки и чаевые</div><div class="s">ставки, «Взял», выручка, процент</div></div>` : ""}
+    ${mod("waiters") && !(venue() && LS.get("payOk") === true) ? `<div class="item tap chev" data-act="aRates"><div class="t">Ставка за час по ролям</div></div>` : ""}</div></div>
     ${mod("tips") ? `<div class="card"><label class="l" style="margin-top:0">Нетмонет</label>
     <select class="f" id="aNmWeek">${nmOptions(LS.get("nmWeeks")) || `<option value="">Эта неделя · «${h(a.week.tab)}»</option><option disabled>загружаю прошлые недели…</option>`}</select>
     <div class="row" style="margin-top:8px"><input class="f num" id="aNm" type="number" inputmode="decimal" placeholder="9080"><button class="btn sm" data-act="aNm">Записать</button></div>
     <div class="muted small" style="margin-top:8px">Можно за эту неделю или за прошлые, пока их лист не занят новой неделей. Лист для этой недели выбирается сам; исправить — в «Данных».</div></div>` : ""}`;
-  if (mod("tips") && LS.get("payOk") === null) {  // «Ставки и чаевые» есть не у всех заведений: узнаём один раз (у Bus деньги правятся в таблице)
+  if (venue() && mod("tips") && LS.get("payOk") === null) {  // «Ставки и чаевые» есть не у всех заведений: узнаём один раз (у Bus деньги правятся в таблице)
     api("admin_pay").then(r => { S.pay = { seg: "people", d: r, at: Date.now() }; LS.set("payOk", true); if (view.dataset.s === "renderAdminMoney") renderAdminMoney(); })
       .catch(e => { if (e.status) { LS.set("payOk", false); if (view.dataset.s === "renderAdminMoney" && mod("waiters")) renderAdminMoney(); } });
   }
