@@ -26,14 +26,19 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Барная книга">
 <script>if (navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches)) { document.documentElement.setAttribute("data-pwa", "");
-  /* iPhone: окно приложения короче экрана на высоту строки состояния, нижнее меню опускаем на эту разницу */
-  var fixGap = function () { var g = (screen.height || 0) - window.innerHeight; if (!(window.innerHeight > window.innerWidth) || g < 0 || g > 80) g = 0;
+  /* iPhone: в части версий iOS слой для fixed-элементов короче экрана на высоту строки состояния, и нижнее меню висит выше края.
+     Меряем сам этот слой (пустой fixed-блок от верха до низа), а не window.innerHeight: в новых iOS слой уже во весь экран — тогда не опускаем. */
+  var fixGap = function () {
+    var p = document.createElement("div"); p.style.cssText = "position:fixed;top:0;bottom:0;left:0;width:0;visibility:hidden;pointer-events:none";
+    document.documentElement.appendChild(p); var fh = p.getBoundingClientRect().height; p.remove();
+    var g = Math.round((screen.height || 0) - fh); if (!(window.innerHeight > window.innerWidth) || g < 0 || g > 80) g = 0;
     document.documentElement.style.setProperty("--pwa-gap", g + "px"); };
-  fixGap(); addEventListener("resize", fixGap); addEventListener("orientationchange", function () { setTimeout(fixGap, 300); }); }</script>
+  fixGap(); addEventListener("DOMContentLoaded", fixGap); addEventListener("load", fixGap); addEventListener("resize", fixGap);
+  addEventListener("orientationchange", function () { setTimeout(fixGap, 300); }); }</script>
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="app.css?v=202612141700">
+<link rel="stylesheet" href="app.css?v=202612141900">
 </head>
 <body>
 <header id="top">
@@ -44,8 +49,8 @@
 <main id="view"><div class="loader"></div></main>
 <nav id="tabs" style="display:none"></nav>
 <div id="toast"></div>
-<script src="config.js?v=202612141700"></script>
-<script src="app.js?v=202612141700"></script>
+<script src="config.js?v=202612141900"></script>
+<script src="app.js?v=202612141900"></script>
 <script>
 // Устанавливаемое приложение: service worker только в браузере (в Telegram не нужен). Версия кеша — из ?v= у app.js.
 if ("serviceWorker" in navigator && !(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData)) {
