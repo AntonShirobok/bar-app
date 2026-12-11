@@ -1946,13 +1946,94 @@ function renderProfile() {
     <div class="stat"><span>В графике</span><span>${h(S.me.schedule_name || "—")}</span></div>
     <div class="stat"><span>В таблице чаевых</span><span>${h(S.me.tips_name || "—")}</span></div>
     <div class="muted small" style="margin-top:10px">Роль и имена назначает владелец. Если что-то не так — напиши ему.</div></div>
+    ${WEB ? '<div class="card" id="pushCard"><div class="loader"></div></div>' : ""}
     ${S.me.can_email ? '<div class="card" id="mailCard"><div class="loader"></div></div>' : ""}
     ${S.me.no_tg ? `<div class="card" id="tgCard"><h2>Telegram</h2><div class="muted small">Вы вошли без Telegram. Привяжите его — и приложение откроется и из бота; всё (роль, часы, права) останется у вас.</div>
       <button class="btn" data-act="tgLink" style="margin-top:8px">Привязать Telegram</button></div>
       <div class="muted small" style="text-align:center">Вход без Telegram</div>`
       : `<div class="muted small" style="text-align:center">Telegram: ${h(S.me.tg_name)} · ID ${S.me.id}</div>`}`;
+  if (WEB) pushLoad();
   if (S.me.can_email) mailLoad();
 }
+// ---------- профиль: уведомления на этом устройстве (web push; только в браузере и установленном приложении, в Telegram — нет) ----------
+const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const standalone = () => navigator.standalone === true || !!(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+/** Публичный ключ VAPID (base64url) → байты для pushManager.subscribe. */
+function b64uBytes(s) {
+  const raw = atob((s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+/** Регистрация service worker; не дольше 4 секунд — иначе (например, не по https) уведомления просто недоступны. */
+function pushReg() {
+  return Promise.race([navigator.serviceWorker.ready, new Promise((_, rej) => setTimeout(() => rej(new Error("sw")), 4000))]);
+}
+async function pushLoad() {
+  if (!$("#pushCard")) return;
+  let st;
+  try { st = await api("push_key"); } catch (e) { const b = $("#pushCard"); if (b) b.remove(); return; }  // Bus и сервер без push — блока нет
+  if (!st.enabled) { const b = $("#pushCard"); if (b) b.remove(); return; }
+  let sub = null;
+  if (pushSupported() && (!IOS || standalone())) { try { sub = await (await pushReg()).pushManager.getSubscription(); } catch (e) {} }
+  S.pushSt = st; S.pushSub = sub;
+  pushDraw();
+}
+function pushDraw() {
+  const box = $("#pushCard"), st = S.pushSt;
+  if (!box || !st) return;
+  const mine = !!(S.pushSub && st.devices.some(d => d.endpoint === S.pushSub.endpoint));
+  let body;
+  if (IOS && !standalone()) body = `<div class="muted small">Добавьте приложение на главный экран, иначе iPhone не покажет уведомления: «Поделиться» → «На экран Домой», затем откройте его с иконки.</div>`;
+  else if (!pushSupported()) body = `<div class="muted small">Этот браузер не умеет показывать уведомления приложения.</div>`;
+  else if (Notification.permission === "denied" && !mine) body = `<div class="muted small">Уведомления для этого сайта запрещены в настройках браузера. Разрешите их там и обновите страницу.</div>`;
+  else body = `<div class="stat"><span>Это устройство</span><span class="tag ${mine ? "ok" : "warn"}">${mine ? "включены" : "выключены"}</span></div>
+    <div class="muted small">${mine ? "Сообщения придут сюда, даже если Telegram закрыт." : "Включите — и смены, напоминания и сообщения заведения будут приходить на это устройство."}${st.bot_online ? "" : " Бот сейчас не на связи — уведомления придут, когда он включится."}</div>
+    <div class="btns" style="margin-top:8px">${mine ? '<button class="btn ghost" data-act="pushTest">Проверить</button><button class="btn danger" data-act="pushOff">Выключить</button>' : '<button class="btn" data-act="pushOn">Включить</button>'}</div>`;
+  const others = st.devices.length - (mine ? 1 : 0);
+  box.innerHTML = `<h2>Уведомления на этом устройстве</h2>${body}
+    ${others > 0 ? `<div class="muted small" style="margin-top:6px">Ещё устройств с уведомлениями: ${others}.</div>` : ""}
+    ${!st.no_tg && st.devices.length ? `<div class="row between" style="margin-top:12px"><div class="grow">Дублировать сообщения бота сюда<div class="muted small">Всё, что бот пишет вам в Telegram, придёт и уведомлением.</div></div>
+      <label class="switch"><input type="checkbox" data-act="pushDup" ${st.dup ? "checked" : ""}><span></span></label></div>` : ""}
+    ${st.no_tg ? '<div class="muted small" style="margin-top:6px">Вы без Telegram — все сообщения заведения приходят сюда.</div>' : ""}`;
+}
+ACT.pushOn = async (ds, el) => {
+  if (el.disabled) return;
+  el.disabled = true;
+  try {
+    const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+    if (perm !== "granted") { toast("Без разрешения уведомления не включить"); el.disabled = false; pushDraw(); return; }
+    const reg = await pushReg();
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(S.pushSt.key) });
+    S.pushSt = await api("push_subscribe", { subscription: sub.toJSON(), ua: (IOS ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "компьютер") + (standalone() ? " · приложение" : " · браузер") });
+    S.pushSub = sub; haptic("medium"); toast("Уведомления включены");
+  } catch (e) {
+    toast(e && e.name === "NotAllowedError" ? "Уведомления запрещены в браузере" : (e && e.message) || "Не получилось включить");
+  }
+  pushDraw();
+};
+ACT.pushOff = async (ds, el) => {
+  el.disabled = true;
+  try {
+    const sub = S.pushSub;
+    if (sub) { const ep = sub.endpoint; await sub.unsubscribe().catch(() => {}); S.pushSt = await api("push_unsubscribe", { endpoint: ep }); S.pushSub = null; }
+    toast("Уведомления на этом устройстве выключены");
+  } catch (e) { toast(e.message); }
+  pushDraw();
+};
+ACT.pushTest = async (ds, el) => {
+  el.disabled = true;
+  try {
+    const r = await api("push_test");
+    toast(r.bot_online ? "Отправлено — уведомление придёт через полминуты" : "Поставлено в очередь, но бот сейчас не на связи");
+  } catch (e) { toast(e.message); }
+  setTimeout(() => { if (el.isConnected) el.disabled = false; }, 4000);
+};
+ACT.pushDup = async (ds, el) => {
+  const on = el.checked;
+  try { S.pushSt = await api("push_dup", { on }); toast(on ? "Сообщения бота будут дублироваться сюда" : "Дублирование выключено"); }
+  catch (e) { el.checked = !on; toast(e.message); }
+};
 // ---------- профиль: привязать Telegram (для входа без Telegram) ----------
 ACT.tgLink = async (ds, el) => {
   el.disabled = true;

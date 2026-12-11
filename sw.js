@@ -33,3 +33,26 @@ self.addEventListener("fetch", e => {
   }).catch(() => caches.match(r, { ignoreSearch: path !== "app.js" && path !== "app.css" && path !== "config.js" })
     .then(m => m || caches.match(r, { ignoreSearch: true }) || (r.mode === "navigate" ? caches.match("index.html") : undefined))));
 });
+
+/* Уведомления (web push). Присылает бот заведения: {title, body, url, tag}. iPhone требует показать уведомление на каждый push. */
+self.addEventListener("push", e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? e.data.text() : "" }; }
+  const icon = new URL("icons/icon-192.png", self.registration.scope).href;
+  e.waitUntil(self.registration.showNotification(String(d.title || "Барная книга").slice(0, 80), {
+    body: String(d.body || "").slice(0, 200), icon, badge: icon, tag: d.tag || undefined, data: { url: d.url || "" } }));
+});
+
+/* Нажатие: открыть страницу заведения (с ?s=) или переключиться на уже открытую. Чужие адреса не открываем. */
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const scope = self.registration.scope;
+  let target = scope;
+  try { const u = new URL((e.notification.data || {}).url || "", scope); if (u.origin === new URL(scope).origin && u.pathname.indexOf(new URL(scope).pathname) === 0) target = u.href; } catch (x) {}
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+    const same = list.find(c => c.url.indexOf(scope) === 0 && (new URL(c.url).search === new URL(target).search || !new URL(target).search));
+    const any = same || list.find(c => c.url.indexOf(scope) === 0);
+    if (any && "focus" in any) return any.focus();
+    return self.clients.openWindow(target);
+  }));
+});
