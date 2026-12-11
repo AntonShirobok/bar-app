@@ -656,3 +656,7 @@ input.f.stk-inv { width: 84px; flex: none; text-align: center; }
    а нижнее меню без этого висит выше края экрана на её высоту. */
 :root[data-pwa] #top { padding-top: calc(14px + env(safe-area-inset-top)); }
 :root[data-pwa] #tabs { bottom: calc(-1 * var(--pwa-gap, 0px)); }
+/* Короткая страница: iPhone ставит нижнее меню по высоте документа, а не экрана — тянем документ на весь экран
+   (известный обход для black-translucent: высота + строка состояния). На длинных страницах ничего не меняет. */
+:root[data-pwa] { min-height: calc(100% + env(safe-area-inset-top)); }
+:root[data-pwa] body { min-height: 100vh; }
