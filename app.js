@@ -76,6 +76,12 @@ function cfg() { const c = (S.me && S.me.cfg) || {}; return { ...CFG_DEFAULT, ..
 const mod = k => cfg().modules[k] !== false;
 /** Право на правку (делегирование админки по таблице прав): владелец — всегда, остальным — по S.me.perms. */
 const canEd = k => !!(S.me && (S.me.is_owner || (S.me.perms && S.me.perms[k])));
+/**
+ * Возможности сервера: S.me.feat = {perms, login, push, venue}. perms — таблица прав, login — вход по почте/паролю, приглашение по почте,
+ * сотрудник без Telegram, push; venue — заведение по шаблону (у Bus false: приглашения без ставки и графика, без увольнения).
+ * Сервер без feat (старый) — как раньше: у страницы заведения (?s=) всё включено, у Bus — выключено.
+ */
+const feat = () => (S.me && S.me.feat) || { perms: !!SRV, login: !!SRV, push: !!SRV, venue: !!SRV };
 /** Как называть гостевую роль коротко («В ВИП») и во множественном числе («ВИП-гости»). */
 const guestShort = () => cfg().guest_role === "ВИП-гость" ? "ВИП" : "гости";
 const guestPlural = () => cfg().guest_role === "ВИП-гость" ? "ВИП-гости" : cfg().guest_role;
@@ -1738,7 +1744,7 @@ function renderMore() {
     canEd("edit_tk") && mod("tk") && tile("mgTk", "📋", "Техкарты", "рецепты и заготовки"),
     canEd("edit_stock") && mod("stock") && tile("mgStock", "📦", "Сток", "список и заказ"),
     canEd("edit_sched") && mod("schedule") && tile("mgSched", "🗓", "График", "править смены"),
-    canEd("edit_staff") && tile("mgStaff", "👥", "Сотрудники", "доступ, роли, приглашения")]);
+    canEd("edit_staff") && tile("mgStaff", "👥", "Сотрудники", feat().login ? "доступ, роли, приглашения" : "доступ и роли")]);
   html += group("Моё", [
     S.me.can_hours && mod("hours") && tile("myhours", "🕒", "Мои часы", "смены по дням"),
     S.me.can_waiter && mod("waiters") && tile("waiter", "💵", "Смены и чаевые", "деньги за месяц"),
@@ -1946,13 +1952,13 @@ function renderProfile() {
     <div class="stat"><span>В графике</span><span>${h(S.me.schedule_name || "—")}</span></div>
     <div class="stat"><span>В таблице чаевых</span><span>${h(S.me.tips_name || "—")}</span></div>
     <div class="muted small" style="margin-top:10px">Роль и имена назначает владелец. Если что-то не так — напиши ему.</div></div>
-    ${WEB ? '<div class="card" id="pushCard"><div class="loader"></div></div>' : ""}
+    ${WEB && feat().push ? '<div class="card" id="pushCard"><div class="loader"></div></div>' : ""}
     ${S.me.can_email ? '<div class="card" id="mailCard"><div class="loader"></div></div>' : ""}
     ${S.me.no_tg ? `<div class="card" id="tgCard"><h2>Telegram</h2><div class="muted small">Вы вошли без Telegram. Привяжите его — и приложение откроется и из бота; всё (роль, часы, права) останется у вас.</div>
       <button class="btn" data-act="tgLink" style="margin-top:8px">Привязать Telegram</button></div>
       <div class="muted small" style="text-align:center">Вход без Telegram</div>`
       : `<div class="muted small" style="text-align:center">Telegram: ${h(S.me.tg_name)} · ID ${S.me.id}</div>`}`;
-  if (WEB) pushLoad();
+  if (WEB && feat().push) pushLoad();
   if (S.me.can_email) mailLoad();
 }
 // ---------- профиль: уведомления на этом устройстве (web push; только в браузере и установленном приложении, в Telegram — нет) ----------
@@ -3644,13 +3650,14 @@ function drawInvites() {
   if (!box) return;
   if (S.invs === false || S.invs === undefined) { box.innerHTML = ""; return; }
   const list = S.invs || [];
-  box.innerHTML = `<button class="btn" data-act="invNew" style="margin-bottom:10px">＋ Сотрудник</button>
+  box.innerHTML = `<button class="btn" data-act="invNew" style="margin-bottom:10px">${feat().venue ? "＋ Сотрудник" : "✉️ Пригласить по почте"}</button>
     ${list.length ? `<div class="card" style="padding:0"><div class="muted small" style="padding:12px 14px 0"><b>✉️ Приглашены</b> · ${list.length}</div><div class="list" style="margin:0">${list.map(i => `<div class="item tap" data-act="invShow" data-code="${h(i.code)}">
       <div class="ava">${h(initials(i.name))}</div><div class="grow"><div class="t">${h(i.name)}</div>
       <div class="s"><span class="tag">${h(i.role)}</span> ${i.via === "mail" ? "✉️ по почте · " : ""}ждёт · до ${h(invDay(i.expires))}</div></div>
       <button class="btn sm danger" style="flex:none" data-act="invCancel" data-code="${h(i.code)}" aria-label="Отменить приглашение">✕</button></div>`).join("")}</div></div>` : ""}`;
 }
 async function loadInvites() {
+  if (!feat().login) { S.invs = false; drawInvites(); return; }  // у этого бара приглашений нет
   try { S.invs = (await api("admin_invites")).invites; } catch (e) { S.invs = e.status ? false : S.invs; }
   drawInvites();
 }
@@ -3668,10 +3675,11 @@ ACT.invCancel = async (ds, el) => {
   catch (e) { toast(e.message); el.disabled = false; }
 };
 async function renderInviteForm() {
-  setHead("Новый сотрудник", "приглашение по ссылке");
+  const bus = !feat().venue;  // у Bus приглашение только по почте и только роль: ставки, график и таблица чаевых — в таблицах
+  setHead(bus ? "Приглашение по почте" : "Новый сотрудник", bus ? "роль и почта" : "приглашение по ссылке");
   loading();
   let roles = [];
-  if (!S.me.is_owner) {  // ставки назначает только владелец: роли берём из списка приглашений
+  if (bus || !S.me.is_owner) {  // ставки назначает только владелец; у Bus их нет вовсе: роли берём из списка приглашений
     try { roles = (await api("admin_invites")).roles.map(r => ({ role: r, rate: 0, coef: 1 })); } catch (e) { return fail(e); }
   } else try {
     const p = await api("admin_pay");
@@ -3680,7 +3688,16 @@ async function renderInviteForm() {
     try { roles = (await api("admin_rates")).roles.map(r => ({ role: r.role, rate: r.rate, coef: 1 })); } catch (e2) { return fail(e2); }
   }
   S.invRoles = roles;
-  S.invVia = "telegram";
+  S.invVia = bus ? "mail" : "telegram";
+  if (bus) {
+    view.innerHTML = `<div class="card">
+      <label class="l" style="margin-top:0">Имя</label><input class="f" id="ivName" autocomplete="off" placeholder="Иван Котов" maxlength="80">
+      <label class="l">Роль</label><select class="f" id="ivRole">${roles.map(r => `<option>${h(r.role)}</option>`).join("")}</select>
+      <label class="l">Почта человека <span class="muted small">(на неё придёт письмо со ссылкой)</span></label><input class="f" id="ivEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="name@example.com">
+      <button class="btn" data-act="invCreate" style="margin-top:14px">Отправить приглашение на почту</button></div>
+      <div class="muted small" style="text-align:center">Человеку уйдёт письмо со ссылкой на приложение. Он введёт код из письма и придумает пароль — Telegram не нужен. Ссылка действует 7 дней. С таблицами (график, чаевые) его свяжете вы в карточке человека.</div>`;
+    return;
+  }
   view.innerHTML = `<div class="seg" id="ivVia"><button data-act="ivVia" data-v="telegram" class="on">Telegram</button><button data-act="ivVia" data-v="mail">Почта</button></div>
     <div class="card">
     <label class="l" style="margin-top:0">Имя</label><input class="f" id="ivName" autocomplete="off" placeholder="Иван Котов" maxlength="80">
@@ -3721,7 +3738,8 @@ ACT.invCreate = async (ds, el) => {
   if (!name) { toast("Впишите имя"); $("#ivName").focus(); return; }
   if (mail && !MAIL_RE.test($("#ivEmail").value.trim())) { toast("Впишите почту человека"); $("#ivEmail").focus(); return; }
   el.disabled = true;
-  const body = { name, role: $("#ivRole").value, phone: $("#ivPhone").value.trim(), tips_name: $("#ivTips").value.trim(),
+  const bus = !feat().venue;
+  const body = bus ? { name, role: $("#ivRole").value } : { name, role: $("#ivRole").value, phone: $("#ivPhone").value.trim(), tips_name: $("#ivTips").value.trim(),
     add_to_schedule: $("#ivSched").checked };
   if ($("#ivEmail").value.trim()) body.email = $("#ivEmail").value.trim();
   if (mail) body.via = "mail";
@@ -4256,11 +4274,11 @@ function drawAdminUser(p) {
     ${S.me.is_owner && !u.owner && !u.no_tg && u.status === "approved" ? `<div class="card row between"><div class="grow"><div class="t">💻 Вход с компьютера</div>
       <div class="muted small">Сможет открыть приложение в браузере через бота. Выключите — его входы на компьютерах закроются сразу.</div></div>
       <label class="switch"><input type="checkbox" id="uWeb" data-id="${u.id}" ${u.web ? "checked" : ""}><span></span></label></div>` : ""}
-    ${u.status === "approved" && !u.owner && !u.fired && S.invs !== false && !isVipRole(u.role) ? `<div class="card"><div class="t">✉️ Почта для входа без Telegram</div>
+    ${u.status === "approved" && !u.owner && !u.fired && feat().login && !isVipRole(u.role) ? `<div class="card"><div class="t">✉️ Почта для входа без Telegram</div>
       <div class="muted small" style="margin:2px 0 6px">${u.email ? `<span class="tag ${u.email_verified ? "ok" : "warn"}">${u.email_verified ? "подтверждена" : "не подтверждена"}</span> ${u.email_verified ? "" : "Подтвердится первым входом."}` : "Не привязана."} ${u.no_tg ? "Это его единственный вход (Telegram не привязан): убрать почту нельзя." : "Войти по ней можно под этим человеком, права те же."}</div>
       <div class="row" style="gap:8px"><input class="f grow" id="uEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="name@example.com" value="${h(u.email || "")}">
       <button class="btn sm" data-act="aSaveEmail" data-id="${u.id}">Сохранить</button></div></div>` : ""}
-    ${u.status === "approved" && !u.owner && !u.fired && S.invs !== false && !isVipRole(u.role) && u.email ? `<div class="card row between"><div class="grow"><div class="t">🔒 Пароль для входа</div>
+    ${u.status === "approved" && !u.owner && !u.fired && feat().login && !isVipRole(u.role) && u.email ? `<div class="card row between"><div class="grow"><div class="t">🔒 Пароль для входа</div>
       <div class="muted small"><span class="tag ${u.has_password ? "ok" : "warn"}">${u.has_password ? "задан" : "не задан"}</span> ${u.has_password ? "Сброс удалит пароль и закроет все входы человека в браузере." : "Входит по коду из письма."}</div></div>
       ${u.has_password ? `<button class="btn sm danger" data-act="aPassReset" data-id="${u.id}">Сбросить пароль</button>` : ""}</div>` : ""}
     ${S.me.is_owner ? tsCard(p, u) : ""}
@@ -4275,8 +4293,8 @@ function drawAdminUser(p) {
     } catch (e) { w.checked = !w.checked; toast(e.message); }
   });
 }
-/** «Уволить» — только заведениям (у Bus приглашения отвечают отказом — по ним и узнаём) и только сотруднику с ролью. */
-const canFire = u => u.status === "approved" && !u.owner && S.invs !== false && u.role && !isVipRole(u.role);
+/** «Уволить» — только заведениям (feat.venue: у Bus увольнения нет, график и ставки правятся в таблице) и только сотруднику с ролью. */
+const canFire = u => u.status === "approved" && !u.owner && feat().venue && S.invs !== false && u.role && !isVipRole(u.role);
 ACT.aFire = ds => push(() => renderFire(Number(ds.id)));
 async function renderFire(id) {
   const u = (S.adm && S.adm.users.find(x => x.id === id)) || { name: "" };
@@ -4355,6 +4373,7 @@ ACT.aUserDel = async (ds, el) => {
 /** Карточка человека (владелец): права «как у роли» или исключение — да / нет. */
 async function loadUserPerms(u) {
   S.pmUser = u;
+  if (!feat().perms) { const b = $("#uPerms"); if (b) b.innerHTML = ""; return; }
   try { S.pm = await api("admin_perms"); } catch (e) { const b = $("#uPerms"); if (b) b.innerHTML = ""; return; }  // у Bus таблицы нет
   drawUserPerms();
 }
@@ -5398,7 +5417,17 @@ function renderLogin(note) {
       ${!SRV && !(window.BAR_CONFIG || {}).API_URL ? `<p class="muted">Приложение не знает, какой это бар. Откройте ссылку своего бара (из письма-приглашения или от бота) и, если нужно, добавьте её на главный экран заново.</p>` : `
       <p class="muted">Вход — через бота бара в Telegram или по почте. Права везде одни и те же.</p>
       <button class="btn" data-act="webStart">Войти через Telegram</button>`}
-      ${SRV ? `<button class="btn ghost" data-act="mailLogin" style="margin-top:8px">Войти по почте</button>` : ""}</div>`;
+      <div id="wlMail">${SRV ? MAIL_BTN : ""}</div></div>`;
+  if (!SRV && (window.BAR_CONFIG || {}).API_URL) loginMailBtn();
+}
+const MAIL_BTN = '<button class="btn ghost" data-act="mailLogin" style="margin-top:8px">Войти по почте</button>';
+/** Кнопка «Войти по почте» на странице Bus: у Bus вход по почте включается на сервере (login_info — открытое действие, без входа). */
+async function loginMailBtn() {
+  if (S.loginInfo === undefined) {
+    try { S.loginInfo = !!(await api("login_info")).login; } catch (e) { S.loginInfo = false; }  // старый сервер или нет связи — без кнопки
+  }
+  const b = $("#wlMail");
+  if (b && S.loginInfo && S.webOut) b.innerHTML = MAIL_BTN;
 }
 // ---------- вход по почте (привязанной к Telegram-аккаунту) ----------
 const PASS_HINT_KEY = "bar:passhint";
@@ -5674,7 +5703,7 @@ function prefetch() {
     $("#top").insertAdjacentHTML("afterbegin", '<button id="webBack" class="webback" hidden aria-label="Назад">‹ Назад</button>');
     $("#webBack").addEventListener("click", back);
     document.addEventListener("keydown", e => { if (e.key === "Escape" && S.stack.length && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) back(); });
-    if (INV_CODE && SRV) { renderInvitePage(); return; }  // ссылка из письма: регистрация без Telegram
+    if (INV_CODE) { renderInvitePage(); return; }  // ссылка из письма: регистрация без Telegram
     if (!WEBS) { renderLogin(); return; }
   }
   const cachedMe = LS.get("me");
