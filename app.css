@@ -651,3 +651,8 @@ input.f.stk-inv { width: 84px; flex: none; text-align: center; }
 .passhint { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 50; display: flex; align-items: center; gap: 10px;
   padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--card, #fff); color: var(--text, inherit); box-shadow: 0 6px 24px rgba(0,0,0,.22); font-size: 14px; max-width: 520px; margin: 0 auto; }
 .passhint .x { border: 0; background: none; font-size: 22px; line-height: 1; padding: 4px 8px; cursor: pointer; color: inherit; opacity: .6; }
+
+/* Иконка на главном экране iPhone (black-translucent): страница рисуется под строкой состояния,
+   а нижнее меню без этого висит выше края экрана на её высоту. */
+:root[data-pwa] #top { padding-top: calc(14px + env(safe-area-inset-top)); }
+:root[data-pwa] #tabs { bottom: calc(-1 * var(--pwa-gap, 0px)); }
