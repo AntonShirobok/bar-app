@@ -4039,7 +4039,7 @@ function guestPermsCard() {
   if (!g || !g.keys.length) return "";
   const title = k => k.key === "g_bar" && cfg().checkin_title ? cfg().checkin_title + (cfg().friends_title && mod("friends") ? " и " + cfg().friends_title : "") : k.title;
   const cell = (kind, k) => k.who.includes(kind) ? `<label class="switch"><input type="checkbox" data-pmg="${kind}" data-pmk="${k.key}" ${g.table[kind] && g.table[kind][k.key] ? "checked" : ""}><span></span></label>` : `<span class="muted" title="Гостю без одобрения недоступно">—</span>`;
-  return `<div class="card"><h2>Гости</h2><div class="muted small" style="margin-bottom:8px">Что видят посетители приложения. «Гость» — зашёл без одобрения. «${h(cfg().guest_role || "ВИП-гость")}» — тебе одобрен без роли. Техкарты, сток, график, деньги и прочее служебное гостям не открывается.</div>
+  return `<div class="card"><h2>Гости</h2><div class="muted small" style="margin-bottom:8px">Что видят посетители приложения. «Гость» — зашёл без одобрения. «${h(cfg().guest_role || "ВИП-гость")}» — пущен тобой без роли. Техкарты, сток, график, деньги и прочее служебное гостям не открывается.</div>
     <div class="pm-scroll"><table class="t pm-t"><tr><th>Раздел</th>${g.kinds.map(x => `<th class="pm-k">${h(x.key === "vip" ? cfg().guest_role || x.title : x.title)}</th>`).join("")}</tr>
     ${g.keys.map(k => `<tr><td>${h(title(k))}</td>${g.kinds.map(x => `<td class="pm-c">${cell(x.key, k)}</td>`).join("")}</tr>`).join("")}</table></div></div>`;
 }
