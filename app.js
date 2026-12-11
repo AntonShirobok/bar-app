@@ -1784,7 +1784,7 @@ function drawMenuScreen() {
   // гостю владелец мог оставить только бар или только кухню: тогда без переключателя «Бар / Кухня»
   const gp = S.me.is_guest ? guestMenuParts() : null, one = !!gp && gp.bar !== gp.kitchen;
   if (one) S.menuMode = gp.bar ? "bar" : "kitchen";
-  let html = (S.me.is_visitor ? `<div class="muted small" style="text-align:center;margin:0 8px 8px">Работаешь в баре? Напиши боту /start — владелец откроет доступ</div>` : "")
+  let html = (S.me.is_visitor ? `<div class="muted small" style="text-align:center;margin:0 8px 8px">Нажми /start в боте — откроются разделы для пользователей</div>` : "")
     + (one ? "" : `<div class="seg"><button data-act="menuMode" data-m="bar" class="${S.menuMode === "bar" ? "on" : ""}">Бар</button>
     <button data-act="menuMode" data-m="kitchen" class="${S.menuMode === "kitchen" ? "on" : ""}">Кухня</button></div>`);
   const kitchen = S.menuMode === "kitchen";
@@ -2447,11 +2447,17 @@ ACT.gPick = async ds => {
 // ---------- админ ----------
 /** Роль «ВИП-гость»; старое «гость» (из кэша или старого скрипта) считаем тем же. */
 const isVipRole = r => r === cfg().guest_role || r === "ВИП-гость" || r === "гость";
+/** Роль «Пользователь» — нажал /start в боте, пускается сразу; это гость, но не ВИП. */
+const USER_ROLE = "Пользователь";
+const isUserRole = r => r === USER_ROLE;
+/** Любая гостевая роль (не сотрудник). */
+const isGuestRoleName = r => isVipRole(r) || isUserRole(r);
 // Админка: стартовый экран — плитки-разделы, внутри — список людей. Открывается из сохранённых данных.
 const ADMIN_CATS = {
-  users: { icon: "👥", title: "Пользователи", hint: "Все, кто заходил, и заявки", test: u => !u.owner },
-  staff: { icon: "🧑‍🍳", title: "Сотрудники", get hint() { return `Все, у кого роль не «${cfg().guest_role}»`; }, test: u => u.status === "approved" && (u.owner || (u.role && !isVipRole(u.role))) },
-  guests: { icon: "🍽", get title() { return guestPlural(); }, get hint() { return `Видят меню, винил и ${cfg().checkin_title}`; }, test: u => !u.owner && u.status === "approved" && (!u.role || isVipRole(u.role)) },
+  users: { icon: "👥", title: "Все люди", hint: "Все, кто заходил", test: u => !u.owner },
+  staff: { icon: "🧑‍🍳", title: "Сотрудники", get hint() { return `Все, у кого роль не «${cfg().guest_role}» и не «${USER_ROLE}»`; }, test: u => u.status === "approved" && (u.owner || (u.role && !isGuestRoleName(u.role))) },
+  plain: { icon: "🙋", title: "Пользователи", hint: "Нажали /start в боте. Что видят — «Права → Гости»", test: u => !u.owner && u.status === "approved" && isUserRole(u.role) },
+  guests: { icon: "🍽", get title() { return guestPlural(); }, hint: "Пущены тобой. Что видят — «Права → Гости»", test: u => !u.owner && u.status === "approved" && (!u.role || isVipRole(u.role)) },
   closed: { icon: "🚫", title: "Доступ закрыт", hint: "Бот им ничего не показывает", test: u => u.status === "rejected" },
 };
 async function renderAdmin() {
@@ -2475,8 +2481,10 @@ function drawAdminHome() {
     <div class="ticon">${icon}</div><div class="t">${title}</div><div class="muted small">${sub}</div>${warn ? '<span class="dotwarn"></span>' : ""}</div>`;
   view.innerHTML = `<div class="tiles">
     ${(() => { const p = a.users.filter(u => !u.owner && u.status === "pending").length;
-      return t("aCat", "users", ADMIN_CATS.users.icon, "Пользователи", p ? `<b>${p}</b> ${plural(p, "заявка", "заявки", "заявок")}` : `${n("users")} чел.`, p > 0); })()}
+      return t("aCat", "users", ADMIN_CATS.users.icon, ADMIN_CATS.users.title, p ? `<b>${p}</b> ${plural(p, "заявка", "заявки", "заявок")}` : `${n("users")} чел.`, p > 0); })()}
     ${t("aCat", "staff", ADMIN_CATS.staff.icon, "Сотрудники", `${n("staff")} чел.`)}
+    ${(() => { const nw = a.users.filter(u => ADMIN_CATS.plain.test(u) && u.new).length;
+      return t("aCat", "plain", ADMIN_CATS.plain.icon, ADMIN_CATS.plain.title, nw ? `<b>${nw}</b> новых · всего ${n("plain")}` : `${n("plain")} чел.`, nw > 0); })()}
     ${t("aCat", "guests", ADMIN_CATS.guests.icon, guestPlural(), `${n("guests")} чел.`)}
     ${t("aCat", "closed", ADMIN_CATS.closed.icon, "Доступ закрыт", `${n("closed")} чел.`)}
     ${mod("checkin") && cfg().counters.length ? t("aSec", "counters", "🥃", "Счётчики", h(cfg().counters.map(c => c.title).join(", "))) : ""}
@@ -3675,7 +3683,7 @@ function userTag(u) {
   if (u.fired) return `<span class="tag bad">уволен ${h(u.fired.slice(8, 10) + "." + u.fired.slice(5, 7))}</span>`;
   if (u.status === "rejected") return '<span class="tag bad">закрыт</span>';
   if (isVisitorRow(u)) return '<span class="tag">гостевой вход</span>';
-  return `<span class="tag">${h(u.role || cfg().guest_role)}</span>${u.no_tg ? ' <span class="tag warn">без Telegram</span>' : ""}`;
+  return `<span class="tag">${h(u.role || cfg().guest_role)}</span>${u.new ? ' <span class="tag warn">новый</span>' : ""}${u.no_tg ? ' <span class="tag warn">без Telegram</span>' : ""}`;
 }
 function renderAdminList(cat) {
   const c = ADMIN_CATS[cat], withSearch = cat === "users";
@@ -3705,7 +3713,7 @@ function renderAdminList(cat) {
       const g = list.filter(u => groupOf(u) === k);
       if (!g.length) return "";
       const open = q || S.admOpen.has(k);
-      const sub = k === "in" ? (() => { const v = g.filter(u => isVipRole(u.role || cfg().guest_role)).length; return `сотрудники ${g.length - v} · ${guestShort()} ${v}`; })() : "";
+      const sub = k === "in" ? (() => { const v = g.filter(u => isVipRole(u.role || cfg().guest_role)).length, p = g.filter(u => isUserRole(u.role)).length; return `сотрудники ${g.length - v - p} · ${guestShort()} ${v} · пользователи ${p}`; })() : "";
       return `<div class="card acc ${open ? "open" : ""}"><button class="acc-h" data-act="aGrp" data-k="${k}">
         <span class="grow"><b>${title}</b>${sub ? `<span class="muted small"> · ${sub}</span>` : ""}</span><span class="muted small num">${g.length}</span><span class="acc-c"></span></button>
         ${open ? `<div class="list" style="margin:0">${g.map(row).join("")}</div>` : ""}</div>`;
@@ -3715,7 +3723,7 @@ function renderAdminList(cat) {
   const draw = () => {
     if (!$("#aList")) {
       view.innerHTML = `${withSearch ? `<div id="aInv"></div><input class="search" id="aq" type="search" placeholder="Имя, @ник, роль" autocomplete="off" enterkeyhint="search" value="${h(S.admQ || "")}">` : ""}
-        <div id="aList"></div><div class="muted small" style="text-align:center">${withSearch ? `«В ${guestShort()}» — откроет меню, винил и ${h(cfg().checkin_title)}. ` : ""}Нажми на человека, чтобы назначить роль и имена в таблицах.</div>`;
+        <div id="aList"></div><div class="muted small" style="text-align:center">${withSearch ? `«В ${guestShort()}» — откроет то, что разрешено в «Права → Гости». ` : ""}Нажми на человека, чтобы назначить роль и имена в таблицах.</div>`;
       if (withSearch) $("#aq").addEventListener("input", e => { S.admQ = e.target.value; drawList(); });
     }
     drawList();
@@ -4038,8 +4046,8 @@ function guestPermsCard() {
   const g = S.pm.guests;
   if (!g || !g.keys.length) return "";
   const title = k => k.key === "g_bar" && cfg().checkin_title ? cfg().checkin_title + (cfg().friends_title && mod("friends") ? " и " + cfg().friends_title : "") : k.title;
-  const cell = (kind, k) => k.who.includes(kind) ? `<label class="switch"><input type="checkbox" data-pmg="${kind}" data-pmk="${k.key}" ${g.table[kind] && g.table[kind][k.key] ? "checked" : ""}><span></span></label>` : `<span class="muted" title="Гостю без одобрения недоступно">—</span>`;
-  return `<div class="card"><h2>Гости</h2><div class="muted small" style="margin-bottom:8px">Что видят посетители приложения. «Гость» — зашёл без одобрения. «${h(cfg().guest_role || "ВИП-гость")}» — пущен тобой без роли. Техкарты, сток, график, деньги и прочее служебное гостям не открывается.</div>
+  const cell = (kind, k) => k.who.includes(kind) ? `<label class="switch"><input type="checkbox" data-pmg="${kind}" data-pmk="${k.key}" ${g.table[kind] && g.table[kind][k.key] ? "checked" : ""}><span></span></label>` : `<span class="muted" title="Этому виду гостей недоступно">—</span>`;
+  return `<div class="card"><h2>Гости</h2><div class="muted small" style="margin-bottom:8px">Что видят гости приложения. «Гость» — открыл приложение, не нажав /start в боте. «Пользователь» — нажал /start, пускается сразу. «${h(cfg().guest_role || "ВИП-гость")}» — пущен тобой. Техкарты, сток, график, деньги и прочее служебное гостям не открывается.</div>
     <div class="pm-scroll"><table class="t pm-t"><tr><th>Раздел</th>${g.kinds.map(x => `<th class="pm-k">${h(x.key === "vip" ? cfg().guest_role || x.title : x.title)}</th>`).join("")}</tr>
     ${g.keys.map(k => `<tr><td>${h(title(k))}</td>${g.kinds.map(x => `<td class="pm-c">${cell(x.key, k)}</td>`).join("")}</tr>`).join("")}</table></div></div>`;
 }
@@ -4441,7 +4449,7 @@ function drawAdminUser(p) {
   const secs = {};
   p.schedule.forEach(x => (secs[x.section] = secs[x.section] || []).push(x.name));
   const sn = u.schedule_name || sg.schedule_name || "", tn = u.tips_name || sg.tips_name || "";
-  const rl = u.role && !isVipRole(u.role) ? u.role : (sg.role || u.role || "");
+  const rl = u.role && !isGuestRoleName(u.role) ? u.role : (sg.role || u.role || "");
   const hint = (c, s) => !c && s ? ' <span class="tag warn">подсказка</span>' : "";
   const status = u.fired ? `уволен · последняя смена ${h(human(u.fired))}` : u.owner ? "владелец" : ({ approved: "есть доступ", pending: "ждёт разрешения", rejected: "доступ закрыт" }[u.status] || "гостевой вход, без доступа") + (u.no_tg ? " · без Telegram" : "");
   view.innerHTML = `<div class="card row" style="gap:12px"><div class="ava big">${h(initials(u.name))}</div>
@@ -4454,9 +4462,9 @@ function drawAdminUser(p) {
       : `<button class="btn" data-act="aUser" data-id="${u.id}" data-ok="1">${u.status === "pending" ? "Пустить" : isVisitorRow(u) ? (cfg().guest_role === "ВИП-гость" ? "Сделать ВИП-гостем" : `Сделать: ${h(cfg().guest_role)}`) : "Открыть доступ"}</button>
          ${u.status === "pending" ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Отклонить</button>` : ""}`}</div>`}
     <div class="card">
-      <label class="l" style="margin-top:0">Роль${hint(u.role && !isVipRole(u.role) ? u.role : "", sg.role)}</label>
+      <label class="l" style="margin-top:0">Роль${hint(u.role && !isGuestRoleName(u.role) ? u.role : "", sg.role)}</label>
       <select class="f" id="uRole"><option value="">— не назначена —</option>${p.roles.map(r => `<option ${r === rl ? "selected" : ""}>${h(r)}</option>`).join("")}</select>
-      <div class="muted small" style="margin-top:4px">${h(cfg().guest_role)} видит меню, винил и ${h(cfg().checkin_title)}. ТК, заготовки и учёт часов — бармены и администраторы.</div>
+      <div class="muted small" style="margin-top:4px">Что видят гости («${h(cfg().guest_role)}», «${USER_ROLE}») — в «Права → Гости». ТК, заготовки и учёт часов — бармены и администраторы.</div>
       <label class="l">Кто в графике${hint(u.schedule_name, sg.schedule_name)}</label>
       <select class="f" id="uSched"><option value="">— не связан —</option>${Object.entries(secs).map(([s, ns]) => `<optgroup label="${h(s)}">${ns.map(n => `<option ${n === sn ? "selected" : ""}>${h(n)}</option>`).join("")}</optgroup>`).join("")}</select>
       <label class="l">Кто в таблице чаевых${hint(u.tips_name, sg.tips_name)}</label>
@@ -4466,19 +4474,19 @@ function drawAdminUser(p) {
       <input class="f num" id="uRate" type="number" inputmode="numeric" min="0" step="10" value="${p.rate.personal ? p.rate.rate : ""}" placeholder="по роли: ${p.rate.role_rate || 0}">
       <div class="muted small" style="margin-top:4px">Пусто — ставка роли (Админ → Деньги → Ставка за час). Сейчас считает деньги официантов.</div>` : ""}
       <button class="btn" data-act="aSaveUser" data-id="${u.id}">Сохранить</button></div>
-    ${u.status === "approved" && !u.owner && !u.fired && feat().login && !isVipRole(u.role) ? `<div class="card"><div class="t">✉️ Почта для входа без Telegram</div>
+    ${u.status === "approved" && !u.owner && !u.fired && feat().login && !isGuestRoleName(u.role) ? `<div class="card"><div class="t">✉️ Почта для входа без Telegram</div>
       <div class="muted small" style="margin:2px 0 6px">${u.email ? `<span class="tag ${u.email_verified ? "ok" : "warn"}">${u.email_verified ? "подтверждена" : "не подтверждена"}</span> ${u.email_verified ? "" : "Подтвердится первым входом."}` : "Не привязана."} ${u.no_tg ? "Это его единственный вход (Telegram не привязан): убрать почту нельзя." : "Войти по ней можно под этим человеком, права те же."}</div>
       <div class="row" style="gap:8px"><input class="f grow" id="uEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="name@example.com" value="${h(u.email || "")}">
       <button class="btn sm" data-act="aSaveEmail" data-id="${u.id}">Сохранить</button></div></div>` : ""}
-    ${u.status === "approved" && !u.owner && !u.fired && feat().login && !isVipRole(u.role) && u.email ? `<div class="card row between"><div class="grow"><div class="t">🔒 Пароль для входа</div>
+    ${u.status === "approved" && !u.owner && !u.fired && feat().login && !isGuestRoleName(u.role) && u.email ? `<div class="card row between"><div class="grow"><div class="t">🔒 Пароль для входа</div>
       <div class="muted small"><span class="tag ${u.has_password ? "ok" : "warn"}">${u.has_password ? "задан" : "не задан"}</span> ${u.has_password ? "Сброс удалит пароль и закроет все входы человека в браузере." : "Входит по коду из письма."}</div></div>
       ${u.has_password ? `<button class="btn sm danger" data-act="aPassReset" data-id="${u.id}">Сбросить пароль</button>` : ""}</div>` : ""}
     ${S.me.is_owner ? tsCard(p, u) : ""}
-    ${S.me.is_owner && !u.owner && !u.fired && u.status === "approved" && !isVipRole(u.role) ? '<div id="uPerms"></div>' : ""}`;
+    ${S.me.is_owner && !u.owner && !u.fired && u.status === "approved" && !isGuestRoleName(u.role) ? '<div id="uPerms"></div>' : ""}`;
   if ($("#uPerms")) loadUserPerms(u);
 }
 /** «Уволить» — только заведениям (feat.venue: у Bus увольнения нет, график и ставки правятся в таблице) и только сотруднику с ролью. */
-const canFire = u => u.status === "approved" && !u.owner && feat().venue && S.invs !== false && u.role && !isVipRole(u.role);
+const canFire = u => u.status === "approved" && !u.owner && feat().venue && S.invs !== false && u.role && !isGuestRoleName(u.role);
 ACT.aFire = ds => push(() => renderFire(Number(ds.id)));
 async function renderFire(id) {
   const u = (S.adm && S.adm.users.find(x => x.id === id)) || { name: "" };
@@ -5949,7 +5957,7 @@ async function prefetchRun() {
     return;
   }
   S.booting = false;
-  const roleChanged = !cachedMe || !!cachedMe.is_guest !== !!boot.me.is_guest || !!cachedMe.is_visitor !== !!boot.me.is_visitor || !!cachedMe.is_vip !== !!boot.me.is_vip
+  const roleChanged = !cachedMe || !!cachedMe.is_guest !== !!boot.me.is_guest || !!cachedMe.is_visitor !== !!boot.me.is_visitor || !!cachedMe.is_vip !== !!boot.me.is_vip || (cachedMe.guest_kind || "") !== (boot.me.guest_kind || "")
     || JSON.stringify(cachedMe.cfg || null) !== JSON.stringify(boot.me.cfg || null);
   S.me = boot.me;
   LS.set("me", boot.me);
