@@ -1781,9 +1781,12 @@ async function renderMenu() {
 }
 function drawMenuScreen() {
   const m = S.menu;
+  // гостю владелец мог оставить только бар или только кухню: тогда без переключателя «Бар / Кухня»
+  const gp = S.me.is_guest ? guestMenuParts() : null, one = !!gp && gp.bar !== gp.kitchen;
+  if (one) S.menuMode = gp.bar ? "bar" : "kitchen";
   let html = (S.me.is_visitor ? `<div class="muted small" style="text-align:center;margin:0 8px 8px">Работаешь в баре? Напиши боту /start — владелец откроет доступ</div>` : "")
-    + `<div class="seg"><button data-act="menuMode" data-m="bar" class="${S.menuMode === "bar" ? "on" : ""}">Бар</button>
-    <button data-act="menuMode" data-m="kitchen" class="${S.menuMode === "kitchen" ? "on" : ""}">Кухня</button></div>`;
+    + (one ? "" : `<div class="seg"><button data-act="menuMode" data-m="bar" class="${S.menuMode === "bar" ? "on" : ""}">Бар</button>
+    <button data-act="menuMode" data-m="kitchen" class="${S.menuMode === "kitchen" ? "on" : ""}">Кухня</button></div>`);
   const kitchen = S.menuMode === "kitchen";
   if (kitchen && m.kitchen.error && !m.kitchen.items.length) {
     view.innerHTML = html + `<div class="card">${empty("🍽", h(m.kitchen.error))}</div>`;
@@ -4026,8 +4029,32 @@ function drawAdminPerms() {
     ${pm.roles.map(r => `<tr><td><b>${h(r)}</b></td>${groups.flatMap(g => g.keys).map(k => `<td class="pm-c">${sw(r, k.key)}</td>`).join("")}</tr>`).join("")}</table></div></div>`;
   const cards = `<div class="pm-cards">${pm.roles.map(r => `<div class="card"><h2>${h(r)}</h2>${groups.map(g => `<div class="mgroup">${h(g.title)}</div>
     <div class="list" style="margin:0">${g.keys.map(k => `<div class="item"><div class="grow t">${h(k.title)}</div>${sw(r, k.key)}</div>`).join("")}</div>`).join("")}</div>`).join("")}</div>`;
-  view.innerHTML = `<div class="muted small" style="margin:0 4px 10px">«Видит» — что открывается роли в приложении. «Может править» — какие экраны админки роль получает в «Ещё → Управление». Деньги, настройки и права остаются только у владельца. Исключения для одного человека — в его карточке.</div>${table}${cards}`;
+  view.innerHTML = `<div class="muted small" style="margin:0 4px 10px">«Видит» — что открывается роли в приложении. «Может править» — какие экраны админки роль получает в «Ещё → Управление». Деньги, настройки и права остаются только у владельца. Исключения для одного человека — в его карточке.</div>${table}${cards}${guestPermsCard()}`;
   view.querySelectorAll("input[data-pmr]").forEach(inp => inp.addEventListener("change", () => pmSetRole(inp.dataset.pmr, inp.dataset.pmk, inp.checked)));
+  view.querySelectorAll("input[data-pmg]").forEach(inp => inp.addEventListener("change", () => pmSetGuest(inp.dataset.pmg, inp.dataset.pmk, inp.checked)));
+}
+/** Блок «Гости»: что видит «Гость» (вход без одобрения) и «ВИП-гость». Служебное гостям не открывается никакой галочкой. */
+function guestPermsCard() {
+  const g = S.pm.guests;
+  if (!g || !g.keys.length) return "";
+  const title = k => k.key === "g_bar" && cfg().checkin_title ? cfg().checkin_title + (cfg().friends_title && mod("friends") ? " и " + cfg().friends_title : "") : k.title;
+  const cell = (kind, k) => k.who.includes(kind) ? `<label class="switch"><input type="checkbox" data-pmg="${kind}" data-pmk="${k.key}" ${g.table[kind] && g.table[kind][k.key] ? "checked" : ""}><span></span></label>` : `<span class="muted" title="Гостю без одобрения недоступно">—</span>`;
+  return `<div class="card"><h2>Гости</h2><div class="muted small" style="margin-bottom:8px">Что видят посетители приложения. «Гость» — зашёл без одобрения. «${h(cfg().guest_role || "ВИП-гость")}» — тебе одобрен без роли. Техкарты, сток, график, деньги и прочее служебное гостям не открывается.</div>
+    <div class="pm-scroll"><table class="t pm-t"><tr><th>Раздел</th>${g.kinds.map(x => `<th class="pm-k">${h(x.key === "vip" ? cfg().guest_role || x.title : x.title)}</th>`).join("")}</tr>
+    ${g.keys.map(k => `<tr><td>${h(title(k))}</td>${g.kinds.map(x => `<td class="pm-c">${cell(x.key, k)}</td>`).join("")}</tr>`).join("")}</table></div></div>`;
+}
+async function pmSetGuest(kind, key, val) {
+  const g = S.pm.guests, was = !!(g.table[kind] && g.table[kind][key]);
+  g.table[kind][key] = val;
+  const sync = v => view.querySelectorAll("input[data-pmg]").forEach(x => { if (x.dataset.pmg === kind && x.dataset.pmk === key) x.checked = v; });
+  S.pmPend++;
+  try {
+    const r = await api("admin_guest_perms_save", { who: kind, key, value: val });
+    if (--S.pmPend === 0) { S.pm = r; rdPut("admin_perms", {}, r); }
+    toast("Сохранено");
+  } catch (e) {
+    S.pmPend--; g.table[kind][key] = was; sync(was); toast(e.message);
+  }
 }
 S.pmPend = 0;
 async function pmSetRole(role, key, val) {
@@ -5804,8 +5831,17 @@ const TABS = {
 /** Посетитель — гостевой вход без одобрения владельца (только меню и винил); ВИП-гость — одобренный гость. */
 const isVisitor = () => !!(S.me && S.me.is_visitor);
 const isVip = () => !!(S.me && S.me.is_guest && !S.me.is_visitor);  // is_guest без флагов — кэш от старой версии, это ВИП
+/** Что владелец оставил гостю (S.me.guest_perms). Нет поля — кэш от старой версии: как раньше (всё, кроме «Грязнулек» посетителю). */
+const guestOn = k => { const g = S.me && S.me.guest_perms; return g ? g[k] !== false && (k !== "g_bar" || !isVisitor()) : k !== "g_bar" || !isVisitor(); };
+/** Какие части меню открыты гостю: { bar, kitchen }. */
+const guestMenuParts = () => ({ bar: guestOn("g_menu_bar"), kitchen: guestOn("g_menu_kitchen") });
 const TAB_MOD = { schedule: "schedule", menu: "menu", vinyl: "vinyl", bar: "checkin" };
 const tabsOn = list => list.filter(t => !TAB_MOD[t] || mod(TAB_MOD[t]));
+/** Вкладки гостя по правам, которые дал владелец: бар — «Грязнульки», меню — если открыта хоть одна часть, винил. */
+function guestTabs(list) {
+  const mp = guestMenuParts();
+  return list.filter(t => t === "bar" ? guestOn("g_bar") : t === "menu" ? mp.bar || mp.kitchen : t === "vinyl" ? guestOn("g_vinyl") : true);
+}
 function setTabs(list) {
   $("#tabs").innerHTML = (WEB ? `<div class="brand">${h(cfg().bar_name || "Бар")}</div>` : "") + list.map(t => `<button data-tab="${t}"><span class="ic">${TABS[t][0]}</span><span>${h(t === "bar" ? cfg().checkin_title : TABS[t][1])}</span></button>`).join("");
   $("#tabs").style.display = "";
@@ -5820,16 +5856,16 @@ function startUI() {
     go(list.includes(start) ? start : list[0]);
   };
   if (isVisitor()) {  // посетитель: только «Меню» и «Винил»
-    const list = tabsOn(["menu", "vinyl"]);
+    const list = tabsOn(guestTabs(["menu", "vinyl"]));
     setTabs(list);
-    S.menuMode = "kitchen";
+    S.menuMode = guestMenuParts().kitchen ? "kitchen" : "bar";
     guestStart(list);
     return;
   }
   if (isVip()) {  // гость: чекин (кто здесь, счётчики), «Меню» и «Винил»
-    const list = tabsOn(["bar", "menu", "vinyl"]);
+    const list = tabsOn(guestTabs(["bar", "menu", "vinyl"]));
     setTabs(list);
-    S.menuMode = "kitchen";
+    S.menuMode = guestMenuParts().kitchen ? "kitchen" : "bar";
     guestStart(list);
     return;
   }
