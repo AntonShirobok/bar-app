@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Бар</title>
-<link rel="manifest" id="mf" href="manifest.webmanifest">
+<link rel="manifest" id="mf">
 <script>
 /* Иконка на телефоне должна помнить заведение: у приложения с главного экрана своё хранилище (iPhone),
    поэтому ?s=<скрипт заведения> вшиваем прямо в start_url — manifest собираем на лету из адреса страницы. */
 (function () {
   var s = new URLSearchParams(location.search).get("s") || "";
-  if (!/^AKfy[\w-]{20,200}$/.test(s)) return;
+  /* без заведения — обычный manifest; href ставим только здесь: иначе iPhone успевает взять статичный start_url без ?s= */
+  if (!/^AKfy[\w-]{20,200}$/.test(s)) { document.getElementById("mf").href = "manifest.webmanifest"; return; }
   var b = location.origin + location.pathname.replace(/[^/]*$/, ""), st = b + "?s=" + s;
   var ic = function (f, z, p) { return { src: b + "icons/" + f, sizes: z, type: "image/png", purpose: p }; };
   var m = { name: "Барная книга", short_name: "Барная книга", lang: "ru", id: st, start_url: st, scope: b,
@@ -27,7 +28,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="app.css?v=202612122200">
+<link rel="stylesheet" href="app.css?v=202612122300">
 </head>
 <body>
 <header id="top">
@@ -38,8 +39,8 @@
 <main id="view"><div class="loader"></div></main>
 <nav id="tabs" style="display:none"></nav>
 <div id="toast"></div>
-<script src="config.js?v=202612122200"></script>
-<script src="app.js?v=202612122200"></script>
+<script src="config.js?v=202612122300"></script>
+<script src="app.js?v=202612122300"></script>
 <script>
 // Устанавливаемое приложение: service worker только в браузере (в Telegram не нужен). Версия кеша — из ?v= у app.js.
 if ("serviceWorker" in navigator && !(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData)) {

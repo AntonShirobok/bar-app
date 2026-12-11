@@ -5395,8 +5395,9 @@ function renderLogin(note) {
   view.innerHTML = `<div class="card weblogin">
       <div class="wl-ic">💻</div><h3>Вход в приложение</h3>
       ${note ? `<div class="muted small" style="margin-bottom:8px">${h(note)}</div>` : ""}
-      <p class="muted">Вход — через бота бара в Telegram: пароль не нужен. Права те же, что в Telegram.</p>
-      <button class="btn" data-act="webStart">Войти через Telegram</button>
+      ${!SRV && !(window.BAR_CONFIG || {}).API_URL ? `<p class="muted">Приложение не знает, какой это бар. Откройте ссылку своего бара (из письма-приглашения или от бота) и, если нужно, добавьте её на главный экран заново.</p>` : `
+      <p class="muted">Вход — через бота бара в Telegram или по почте. Права везде одни и те же.</p>
+      <button class="btn" data-act="webStart">Войти через Telegram</button>`}
       ${SRV ? `<button class="btn ghost" data-act="mailLogin" style="margin-top:8px">Войти по почте</button>` : ""}</div>`;
 }
 // ---------- вход по почте (привязанной к Telegram-аккаунту) ----------
