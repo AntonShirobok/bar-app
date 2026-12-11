@@ -4439,9 +4439,6 @@ function drawAdminUser(p) {
       <input class="f num" id="uRate" type="number" inputmode="numeric" min="0" step="10" value="${p.rate.personal ? p.rate.rate : ""}" placeholder="по роли: ${p.rate.role_rate || 0}">
       <div class="muted small" style="margin-top:4px">Пусто — ставка роли (Админ → Деньги → Ставка за час). Сейчас считает деньги официантов.</div>` : ""}
       <button class="btn" data-act="aSaveUser" data-id="${u.id}">Сохранить</button></div>
-    ${S.me.is_owner && !u.owner && !u.no_tg && u.status === "approved" ? `<div class="card row between"><div class="grow"><div class="t">💻 Вход с компьютера</div>
-      <div class="muted small">Сможет открыть приложение в браузере через бота. Выключите — его входы на компьютерах закроются сразу.</div></div>
-      <label class="switch"><input type="checkbox" id="uWeb" data-id="${u.id}" ${u.web ? "checked" : ""}><span></span></label></div>` : ""}
     ${u.status === "approved" && !u.owner && !u.fired && feat().login && !isVipRole(u.role) ? `<div class="card"><div class="t">✉️ Почта для входа без Telegram</div>
       <div class="muted small" style="margin:2px 0 6px">${u.email ? `<span class="tag ${u.email_verified ? "ok" : "warn"}">${u.email_verified ? "подтверждена" : "не подтверждена"}</span> ${u.email_verified ? "" : "Подтвердится первым входом."}` : "Не привязана."} ${u.no_tg ? "Это его единственный вход (Telegram не привязан): убрать почту нельзя." : "Войти по ней можно под этим человеком, права те же."}</div>
       <div class="row" style="gap:8px"><input class="f grow" id="uEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" placeholder="name@example.com" value="${h(u.email || "")}">
@@ -4452,14 +4449,6 @@ function drawAdminUser(p) {
     ${S.me.is_owner ? tsCard(p, u) : ""}
     ${S.me.is_owner && !u.owner && !u.fired && u.status === "approved" && !isVipRole(u.role) ? '<div id="uPerms"></div>' : ""}`;
   if ($("#uPerms")) loadUserPerms(u);
-  const w = $("#uWeb");
-  if (w) w.addEventListener("change", async () => {
-    try {
-      const r = await api("admin_web_access", { id: u.id, on: w.checked });
-      u.web = w.checked; if (cur) cur.web = w.checked;
-      toast(w.checked ? "Вход с компьютера открыт" : `Вход с компьютера закрыт${r.closed ? `, закрыто входов: ${r.closed}` : ""}`);
-    } catch (e) { w.checked = !w.checked; toast(e.message); }
-  });
 }
 /** «Уволить» — только заведениям (feat.venue: у Bus увольнения нет, график и ставки правятся в таблице) и только сотруднику с ролью. */
 const canFire = u => u.status === "approved" && !u.owner && feat().venue && S.invs !== false && u.role && !isVipRole(u.role);
