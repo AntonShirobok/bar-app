@@ -143,11 +143,54 @@ const UID = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUns
 // Bus и все заведения — на одном адресе (github.io), хранилище у телефона общее: у заведения свой ключ,
 // иначе при открытии на миг рисуется кэш Bus. У Bus ключ прежний — его кэш не теряется.
 const LS_PREFIX = SRV ? `bar:${SRV.slice(-16)}:${UID}:` : `bar:${UID}:`;
+/**
+ * Кэш в localStorage своего префикса. Служебный ключ «~i» — когда что записано: при нехватке места
+ * (лимит ~5 МБ на всё приложение) выкидываем самые старые записи, а не ломаем работу.
+ */
+const LS_MAX = 1500000;  // одна запись больше ~1,5 МБ в localStorage не кладём (останется только в памяти)
 const LS = {
   get(k) { try { return JSON.parse(localStorage.getItem(LS_PREFIX + k)); } catch (e) { return null; } },
-  set(k, v) { try { localStorage.setItem(LS_PREFIX + k, JSON.stringify(v)); } catch (e) {} },
+  set(k, v) {
+    if (v === null || v === undefined) { this.del(k); return; }
+    let j;
+    try { j = JSON.stringify(v); } catch (e) { return; }
+    if (j.length > LS_MAX) { this.del(k); return; }
+    for (let tries = 0; tries < 3; tries++) {
+      try { localStorage.setItem(LS_PREFIX + k, j); this.stamp(k); return; }
+      catch (e) { if (!this.evict(k)) return; }  // нет места: освобождаем старое и пробуем ещё раз
+    }
+  },
+  del(k) { try { localStorage.removeItem(LS_PREFIX + k); } catch (e) {} },
+  stamp(k) {
+    try {
+      const ix = JSON.parse(localStorage.getItem(LS_PREFIX + "~i") || "{}"); ix[k] = Date.now();
+      localStorage.setItem(LS_PREFIX + "~i", JSON.stringify(ix));
+    } catch (e) {}
+  },
+  /** Убрать ~треть самых старых записей своего префикса (кроме «me» и текущей). false — убирать нечего. */
+  evict(keep) {
+    try {
+      const own = [];
+      for (let i = 0; i < localStorage.length; i++) { const n = localStorage.key(i); if (n && n.startsWith(LS_PREFIX) && n !== LS_PREFIX + "~i") own.push(n.slice(LS_PREFIX.length)); }
+      const ix = JSON.parse(localStorage.getItem(LS_PREFIX + "~i") || "{}");
+      const cand = own.filter(k => k !== "me" && k !== keep).sort((a, b) => (ix[a] || 0) - (ix[b] || 0));
+      if (!cand.length) return false;
+      cand.slice(0, Math.max(1, Math.ceil(cand.length / 3))).forEach(k => { localStorage.removeItem(LS_PREFIX + k); delete ix[k]; });
+      localStorage.setItem(LS_PREFIX + "~i", JSON.stringify(ix));
+      return true;
+    } catch (e) { return false; }
+  },
+  /** Выход: стереть всё своё (кэш экранов, избранное, метки). */
+  clear() {
+    try {
+      const del = [];
+      for (let i = 0; i < localStorage.length; i++) { const n = localStorage.key(i); if (n && n.startsWith(LS_PREFIX)) del.push(n); }
+      del.forEach(n => localStorage.removeItem(n));
+    } catch (e) {}
+    RD.mem = {}; RD.t = {};
+  },
 };
-S.tok = 0;
+S.tok = 0; S.nav = 0;
 /** Нарисовать из кэша (если есть), запросить свежее и перерисовать, если пользователь ещё на этом экране и данные изменились. */
 async function fresh(key, action, params, draw) {
   const tok = ++S.tok, cached = LS.get(key);
@@ -162,19 +205,75 @@ async function fresh(key, action, params, draw) {
   }
 }
 
+/**
+ * Чтение «кэш сначала»: есть прошлый ответ — отдаём сразу, а свежий запрашиваем в фоне; пришло другое и пользователь ещё
+ * на том же экране — экран перерисовывается сам (та же функция, уже со свежими данными из кэша). Нет кэша — ждём сервер, как раньше.
+ * Ключ кэша учитывает параметры (неделя, id человека). Секретное (коды, сессии, пароли) через rd() не читаем.
+ *   opts.key — своё имя в кэше (общее с boot/prefetch);  opts.ttl — не обновлять чаще, мс (по умолчанию 15 с);
+ *   opts.live — перерисовать экран, когда пришло другое (только экранам чтения: форма и правка не трогаются);
+ *   opts.ok — вернуть false, чтобы не перерисовывать (идёт правка).
+ */
+const RD = { mem: {}, fly: {}, t: {} };
+const RD_NEVER = /^(web_|email_|pass_|push_|tg_link|notg_|admin_pass|admin_invite|login)/;  // секретное и одноразовое — не кэшируем
+const rdKey = (action, params) => "r:" + action + (params && Object.keys(params).length ? ":" + JSON.stringify(params) : "");
+function curScreen() { return S.stack.length ? S.stack[S.stack.length - 1] : TABFN[S.tab]; }
+function typing() { const a = document.activeElement; return !!(a && view.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); }
+function rerun() {
+  const f = curScreen(); if (!f) return;
+  const y = window.scrollY;
+  f();
+  window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y));
+}
+async function rd(action, params = {}, opts = {}) {
+  if (RD_NEVER.test(action)) return api(action, params);
+  const key = opts.key || rdKey(action, params), ttl = opts.ttl === undefined ? 15000 : opts.ttl;
+  const mem = key.startsWith("r:");  // свои ключи ("menu", "wm0") пишет ещё и fresh() — для них правда только в localStorage
+  const cached = mem && RD.mem[key] !== undefined ? RD.mem[key] : LS.get(key);
+  const load = () => RD.fly[key] || (RD.fly[key] = api(action, params).then(d => { if (mem) RD.mem[key] = d; LS.set(key, d); RD.t[key] = Date.now(); return d; })
+    .finally(() => { delete RD.fly[key]; }));
+  if (cached === null || cached === undefined) return load();
+  if (mem) RD.mem[key] = cached;
+  if (!RD.fly[key] && Date.now() - (RD.t[key] || 0) > ttl) {
+    const nav = S.nav, before = JSON.stringify(cached);
+    load().then(d => {
+      if (nav !== S.nav || JSON.stringify(d) === before) return;
+      if (!opts.live || typing() || (opts.ok && !opts.ok())) return;
+      rerun();
+    }).catch(e => {
+      if (e && (e.status === 403 || e.status === 404)) { delete RD.mem[key]; LS.del(key); }
+      else if (nav === S.nav && !/Нет связи/.test(e.message || "")) toast("Не обновилось: " + e.message);
+    });
+  }
+  return cached;
+}
+/** Пометить «устарело»: при следующем чтении ответ запросится заново (но показан будет прежний). */
+function rdStale(...prefixes) { Object.keys(RD.t).forEach(k => { if (prefixes.some(p => k.startsWith("r:" + p) || k === p)) RD.t[k] = 0; }); }
+/** Положить ответ в кэш чтения (после записи, которая вернула свежие данные). */
+function rdPut(action, params, d, key) { key = key || rdKey(action, params); if (key.startsWith("r:")) RD.mem[key] = d; LS.set(key, d); RD.t[key] = Date.now(); }
+/** Забыть кэш чтения (после записи, которая его меняет): rdDrop("tk"), rdDrop("admin_") — по началу действия. */
+function rdDrop(...prefixes) {
+  const hit = k => prefixes.some(p => k.startsWith("r:" + p) || k === p);
+  Object.keys(RD.mem).filter(hit).forEach(k => delete RD.mem[k]);
+  Object.keys(RD.t).filter(hit).forEach(k => delete RD.t[k]);
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) { const n = localStorage.key(i); if (n && n.startsWith(LS_PREFIX) && hit(n.slice(LS_PREFIX.length))) localStorage.removeItem(n); }
+  } catch (e) {}
+}
+
 // ---------- навигация ----------
+const TABFN = {};  // вкладка → функция экрана (заполняется ниже: функции объявлены позже)
 function go(tab) {
-  S.tab = tab; S.stack = [];
+  S.tab = tab; S.stack = []; S.nav++;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   backBtn();
   window.scrollTo(0, 0);
-  const fn = ({ home: renderHome, schedule: renderSchedule, menu: renderMenu, more: renderMore, bar: renderBar, vinyl: renderVinyl, admin: renderAdmin })[tab];
+  const fn = TABFN[tab] || (Object.assign(TABFN, { home: renderHome, schedule: renderSchedule, menu: renderMenu, more: renderMore, bar: renderBar, vinyl: renderVinyl, admin: renderAdmin }), TABFN[tab]);
   view.dataset.s = fn.name;  // экран — для раскладки на компьютере (app.css, «компьютер»)
   fn();
 }
-function push(fn) { S.stack.push(fn); backBtn(); window.scrollTo(0, 0); view.dataset.s = fn.name; fn(); }
-function replaceTop(fn) { S.stack[S.stack.length - 1] = fn; view.dataset.s = fn.name; fn(); }
-function back() { S.stack.pop(); backBtn(); const f = S.stack[S.stack.length - 1]; if (f) { view.dataset.s = f.name; f(); } else go(S.tab); }
+function push(fn) { S.stack.push(fn); S.nav++; backBtn(); window.scrollTo(0, 0); view.dataset.s = fn.name; fn(); }
+function replaceTop(fn) { S.stack[S.stack.length - 1] = fn; S.nav++; view.dataset.s = fn.name; fn(); }
+function back() { S.stack.pop(); S.nav++; backBtn(); const f = S.stack[S.stack.length - 1]; if (f) { view.dataset.s = f.name; f(); } else go(S.tab); }
 function backBtn() {
   const wb = document.getElementById("webBack");
   if (wb) wb.hidden = !S.stack.length;
@@ -224,8 +323,17 @@ function onAct(e) {
   const el = e.target.closest("[data-act]");
   if (!el) return;
   const fn = ACT[el.dataset.act];
-  if (fn) { haptic(); fn(el.dataset, el, e); }
+  if (!fn) return;
+  haptic();
+  const r = fn(el.dataset, el, e);
+  // большие формы (сохранить техкарту, график, меню…): кнопка сразу «Сохраняю…» и не нажимается дважды; вернулась — как была
+  if (SAVE_ACT.test(el.dataset.act) && el.tagName === "BUTTON" && !el.children.length && r && typeof r.then === "function") {
+    const t = el.textContent;
+    if (!el.disabled) { el.disabled = true; el.textContent = "Сохраняю…"; }
+    Promise.resolve(r).catch(() => {}).then(() => { if (el.isConnected && el.textContent === "Сохраняю…") { el.textContent = t; el.disabled = false; } });
+  }
 }
+const SAVE_ACT = /^(tkeSave|skSave|spSave|ssSave|srSave|sprSave|bmSave|kiSave|invCreate|stSave|aRatesSave|aSaveEmail|aSaveUser|aNm|nameSave|passSave)$/;
 view.addEventListener("click", onAct);
 $("#headAct") && $("#headAct").addEventListener("click", onAct);  // кнопки в шапке (избранное винила)
 const ACT = {};
@@ -381,7 +489,7 @@ async function renderMoneyHistory() {
   setHead("Деньги по месяцам", S.me.tips_name || "");
   loading();
   let m;
-  try { m = await api("money", { offset: S.money.offset }); } catch (e) { return fail(e); }
+  try { m = await rd("money", { offset: S.money.offset }, { live: true }); } catch (e) { return fail(e); }
   view.innerHTML = monthCard(m);
 }
 function monthCard(r) {
@@ -415,7 +523,7 @@ async function renderWeekDetail() {
   setHead("Неделя", S.me.tips_name || "");
   loading();
   let w;
-  try { w = await api("week", { offset: S.money.week }); } catch (e) {
+  try { w = await rd("week", { offset: S.money.week }, { live: true }); } catch (e) {
     view.innerHTML = `<div class="card">${empty("😕", h(e.message))}${S.money.week ? '<button class="btn ghost" data-act="week" data-d="1">К текущей неделе</button>' : ""}</div>`;
     return;
   }
@@ -535,10 +643,22 @@ ACT.wWeek = ds => {  // неделя → экран месяца, где эта 
 ACT.hoursForm = () => push(renderHoursForm);
 ACT.hoursDel = async ds => {
   if (!(await confirmBox(`Удалить часы за ${human(ds.date)}?`))) return;
+  // сразу убираем часы с экрана и из кэша недели; запрос — в фоне, не получилось — вернём как было
+  const key = rdKey("week", { offset: S.money.week }), w = RD.mem[key], i = w && w.me ? w.days.findIndex(d => d.date === ds.date) : -1;
+  const prev = i >= 0 ? { hours: w.me.hours[i], sent: w.me.sent ? w.me.sent[i] : undefined } : null;
+  const paint = () => { if (view.dataset.s === "renderWeekDetail" && w) view.innerHTML = weekCard(w); };
+  if (prev) { w.me.hours[i] = ""; if (w.me.sent) w.me.sent[i] = ""; paint(); }
+  toast("Удаляю…");
   try {
     const r = await api("hours_delete", { date: ds.date });
-    toast(`Удалил${r.old ? ` (было ${r.old} ч)` : ""}`); renderWeekDetail();
-  } catch (e) { toast(e.message); }
+    toast(`Удалил${r.old ? ` (было ${r.old} ч)` : ""}`);
+    if (prev) rdPut("week", { offset: S.money.week }, w);
+    rdStale("week", "money");
+    if (!prev) rerun();
+  } catch (e) {
+    if (prev) { w.me.hours[i] = prev.hours; if (w.me.sent) w.me.sent[i] = prev.sent; paint(); }
+    toast("Не удалилось: " + e.message);
+  }
 };
 function confirmBox(text) {
   return new Promise(res => { if (tg && tg.showConfirm) tg.showConfirm(text, ok => res(ok)); else res(confirm(text)); });
@@ -572,20 +692,25 @@ async function renderHoursForm() {
     <button class="btn" data-act="hoursSave">Записать</button></div>`;
 }
 ACT.hoursSave = async (ds, el) => {
-  el.disabled = true;
+  // сразу назад, запись — в фоне: пришёл ответ — обновляем экран; не записалось — говорим и предлагаем повторить
+  const body = { date: $("#hDay").value, start: timeVal("hS"), end: timeVal("hE"), role: $("#hR") ? $("#hR").value : "" };
+  el.disabled = true; el.textContent = "Записываю…";
+  const nav = S.nav;
+  back(); toast("Записываю часы…");
   try {
-    const r = await api("hours_save", { date: $("#hDay").value, start: timeVal("hS"), end: timeVal("hE"), role: $("#hR") ? $("#hR").value : "" });
+    const r = await api("hours_save", body);
     try { tg && tg.HapticFeedback.notificationOccurred("success"); } catch (e) {}
     toast(`✅ ${hrs(r.hours)} ч → «${r.tab}»`);
-    back();
-  } catch (e) { toast(e.message); el.disabled = false; }
+    rdDrop("week", "money");
+    if (S.nav === nav + 1 || S.nav === nav) rerun();  // всё ещё на экране, откуда открывали форму
+  } catch (e) { toast("Не записалось: " + e.message); }
 };
 
 // ================= ГРАФИК: календарный месяц =================
 async function renderSchedule() {
   setHead("График", S.me.schedule_name || "");
   fresh("sch" + S.sched.offset, "schedule", { offset: S.sched.offset }, d => { S.schedData = d; drawSchedule(); });
-  if (S.me.can_wishes) api("wishes").then(w => {
+  if (S.me.can_wishes) rd("wishes").then(w => {
     S.wishes = w;
     let box = $("#wishBox");
     if (!box && S.tab === "schedule" && !S.stack.length) {  // график не открылся — пожелания всё равно показываем
@@ -669,17 +794,18 @@ ACT.calendar = async (ds, el) => {
 };
 
 // ================= ТК =================
-async function loadTK() {
-  if (!S.tk) S.tk = await api("tk");
+const stkIdle = () => !(S.stk && ((S.stk.q && S.stk.q.size) || S.stk.busy || S.stk.made));  // сток: правок в пути нет
+async function loadTK(live) {
+  S.tk = await rd("tk", {}, { ttl: 60000, live, ok: stkIdle });  // из кэша сразу; свежие — в фоне, экран перерисуется
   // владелец: данные для правки (с номерами строк); ошибка («правится в таблице») — кнопок правки нет
-  if (venue() && canEd("edit_tk") && S.tkAdm === undefined) S.tkAdm = await api("admin_tk").catch(() => false);
+  if (venue() && canEd("edit_tk") && (S.tkAdm === undefined || S.tkAdm)) S.tkAdm = await rd("admin_tk", {}, { ttl: 60000, live }).catch(() => false);
   return S.tk;
 }
 async function renderTK() {
   setHead("Тех. карты");
   if (!S.tk) loading();
   let d;
-  try { d = await loadTK(); } catch (e) { return fail(e); }
+  try { d = await loadTK(true); } catch (e) { return fail(e); }
   await stkLoadForTK();
   const f = S.tkf;
   let html = `<input class="search" id="tkq" placeholder="Поиск по названию или составу" value="${h(f.q)}">`;
@@ -723,7 +849,7 @@ function drawTKList() {
 const prepItems = () => venue() && S.stock && S.stock.venue && S.stock.editable_have ? S.stock.items.filter(i => i.link) : [];
 async function stkLoadForTK() {
   if (!venue() || !mod("stock") || (S.stock && Date.now() - (S.stockT || 0) < 30000)) return;
-  try { S.stock = await api("stock"); S.stockT = Date.now(); } catch (e) { /* стока нет или нет доступа — блок просто не показываем */ }
+  try { S.stock = await rd("stock", {}, { live: true, ok: stkIdle }); S.stockT = Date.now(); } catch (e) { /* стока нет или нет доступа — блок просто не показываем */ }
 }
 /** «Нужно сделать»: заготовки с make > 0 (и те, что трогали только что — чтобы строка не прыгала). */
 function prepBlock() {
@@ -1066,7 +1192,7 @@ ACT.tkeStockOk = async (ds, el) => {
   try {
     const r = await api("admin_stock_save", { op: "add_item", section_row: g(".ta-r") === "" ? null : Number(g(".ta-r")), name, unit, need: g(".ta-n") || "0",
       sup: g(".ta-s"), pack, pack_unit: unit });
-    S.stkEdit = r; S.stock = null; S.orders = null;
+    S.stkEdit = r; S.stock = null; S.orders = null; rdDrop("stock", "admin_stock", "orders");
     const x = { name, unit, pack: pack ? tkeNum(pack) : null, pack_unit: pack ? unit : "", sup: g(".ta-s"), alias: [] };
     S.tkAdm.stock_items.push(x);
     S.tke.v.ing.forEach(i => { i.sm0 = undefined; });  // расчёт сервера устарел — дальше считаем на месте
@@ -1089,7 +1215,7 @@ ACT.tkeMove = ds => {
 };
 /** Правка записана: свежие данные для правки, локальные кеши сброшены, форма (и экран рецепта под ней) закрыты. */
 function tkeApply(r, msg) {
-  S.tkAdm = r; S.tk = null; S.menu = null; LS.set("menu", null);
+  S.tkAdm = r; S.tk = null; S.menu = null; LS.set("menu", null); rdDrop("tk", "admin_tk", "menu", "admin_menu", "allergens", "stock"); rdPut("admin_tk", {}, r);
   toast(msg || "Сохранено");
   if (S.tke && S.tke.from === "recipe") S.stack.pop();  // карточка рецепта под формой устарела — сразу к списку
   back();
@@ -1149,7 +1275,7 @@ async function renderStockBus() {
   setHead("Заготовки", "Сток ПФ");
   loading();
   let d;
-  try { [d] = await Promise.all([api("stock"), loadTK()]); } catch (e) { return fail(e); }
+  try { [d] = await Promise.all([rd("stock", {}, { live: true, ok: stkIdle }), loadTK()]); } catch (e) { return fail(e); }
   S.stock = d;
   const items = S.stockAll ? d.items : d.items.filter(i => i.make > 0);
   const need = d.items.filter(i => i.make > 0).length;
@@ -1172,7 +1298,7 @@ async function renderStock() {
   setHead("Сток", "остатки, заказ");
   loading();
   let d;
-  try { [d] = await Promise.all([api("stock"), loadTK()]); } catch (e) { return fail(e); }
+  try { [d] = await Promise.all([rd("stock", {}, { live: true, ok: stkIdle }), loadTK()]); } catch (e) { return fail(e); }
   S.stock = d; S.stockT = Date.now();
   stkState().q = new Map();
   drawStock();
@@ -1330,7 +1456,7 @@ async function stkFlush() {
   st.q = new Map(); st.busy = true;
   try {
     const r = await api("stock_have", { changes: batch.map(c => ({ row: c.row, was: c.was, have: c.have === null ? "" : c.have })) });
-    if (!st.q.size && S.stock) { S.stock.items = r.items; S.stock.items.forEach(i => { i.make = stkMake(i); }); }
+    if (!st.q.size && S.stock) { S.stock.items = r.items; S.stock.items.forEach(i => { i.make = stkMake(i); }); rdPut("stock", {}, S.stock); }
     stkStat(st.q.size ? "Сохраняю…" : "Сохранено ✓");
     stkSyncTile();
   } catch (e) {
@@ -1360,11 +1486,20 @@ ACT.stockMadeGo = async (ds, el) => {
   stkStat("Сохраняю…");
   try {
     clearTimeout(st.t); await stkFlushNow();
+  } catch (e) { toast(e.message); stkStat("Не сохранилось"); if (el && el.disabled !== undefined) el.disabled = false; return; }
+  // сразу прибавляем к остатку на экране; запрос — в фоне, не получилось — вернём как было
+  const prev = i.have;
+  i.have = Math.round(((i.have || 0) + n) * 1000) / 1000; i.make = stkMake(i); st.made = 0; st.busy = true;
+  stkRedraw(); stkSyncTile(); toast(`Записал: ${stkQty(n)} ${i.unit}`);
+  try {
     const r = await api("stock_made", { row, was: i.name, amount: n });
-    S.stock = r; S.stockT = Date.now(); st.made = 0;
+    if (!st.q.size) { S.stock = r; rdPut("stock", {}, r); }
+    S.stockT = Date.now();
     stkRedraw(); stkSyncTile(); stkStat("Сохранено ✓");
-    toast(`Записал: ${stkQty(n)} ${i.unit}`);
-  } catch (e) { toast(e.message); stkStat("Не сохранилось"); if (el && el.disabled !== undefined) el.disabled = false; }
+  } catch (e) {
+    i.have = prev; i.make = stkMake(i);
+    stkRedraw(); stkSyncTile(); stkStat("Не сохранилось"); toast("Не записалось: " + e.message);
+  } finally { st.busy = false; }
 };
 async function stkFlushNow() { const st = stkState(); while (st.busy) await new Promise(r => setTimeout(r, 100)); if (st.q.size) await stkFlush(); }
 
@@ -1373,7 +1508,7 @@ ACT.stockEdit = () => push(renderStockEdit);
 async function renderStockEdit() {
   setHead("Список стока", "покупное");
   if (!S.stkEdit) loading();
-  try { [S.stkEdit] = await Promise.all([api("admin_stock"), S.stock ? 0 : api("stock").then(d => { S.stock = d; })]); } catch (e) { return fail(e); }
+  try { [S.stkEdit] = await Promise.all([api("admin_stock"), S.stock ? 0 : rd("stock").then(d => { S.stock = d; })]); } catch (e) { return fail(e); }
   drawStockEdit();
 }
 function drawStockEdit() {
@@ -1396,7 +1531,7 @@ function skFind(row) {
   return null;
 }
 function skApply(r, msg) {
-  S.stkEdit = r; S.stock = null; S.orders = null;
+  S.stkEdit = r; S.stock = null; S.orders = null; rdDrop("stock", "admin_stock", "orders");
   if (msg) toast(msg);
 }
 async function skCall(body, el) {
@@ -1544,7 +1679,7 @@ ACT.stockLink = async ds => {
   try {
     const res = await api("stock_link", { stock: ds.n, recipe_id: ds.id || null });
     const i = S.stock && S.stock.items.find(x => x.name === ds.n);
-    if (i) { i.link = res.link; i.link_saved = !!res.link; }
+    if (i) { i.link = res.link; i.link_saved = !!res.link; rdPut("stock", {}, S.stock); }
     toast(res.link ? "Привязано — теперь открывается из заготовок" : "Привязка убрана");
     S.stack.pop();  // экран выбора
     const top = S.stack[S.stack.length - 1];
@@ -1564,7 +1699,7 @@ async function renderOrders() {
   setHead("Заказ поставщикам", "по стоку");
   loading();
   let d;
-  try { d = await api("orders"); } catch (e) { return fail(e); }
+  try { d = await rd("orders"); } catch (e) { return fail(e); }
   S.ord = d;
   S.ordQty = {};
   d.suppliers.forEach((s, si) => s.lines.forEach((l, li) => (S.ordQty[si + ":" + li] = l.packs === null ? 0 : l.packs)));
@@ -1869,7 +2004,7 @@ async function renderWaiterDay(date) {
   if (!S.wmc[0] && S.dash && S.dash.waiter) S.wmc[0] = S.dash.waiter;
   if (!S.wmc[0] || !S.wmc[-1]) {
     loading();
-    try { [S.wmc[0], S.wmc[-1]] = await Promise.all([S.wmc[0] || api("waiter_month", { offset: 0 }), S.wmc[-1] || api("waiter_month", { offset: -1 })]); }
+    try { [S.wmc[0], S.wmc[-1]] = await Promise.all([S.wmc[0] || rd("waiter_month", { offset: 0 }, { key: "wm0" }), S.wmc[-1] || rd("waiter_month", { offset: -1 }, { key: "wm-1" })]); }
     catch (e) { return fail(e); }
   }
   const m = S.wmc[0], today = S.me.today, byDate = {};
@@ -1915,8 +2050,9 @@ ACT.wSave = (ds, el) => {
   const tips = $("#wTips").value.trim(), date = $("#wDay").value, d = (S.wDays || {})[date] || {};
   const start = timeVal("wS"), end = timeVal("wE");
   const same = d.sched_start && start === d.sched_start && end === d.sched_end;  // время как в графике — не храним
-  el.disabled = true;
-  wSend({ date, tips, start: same ? "" : start, end: same ? "" : end }, m => `✅ Записал · за месяц ${money(m.total)}`).finally(() => { el.disabled = false; });
+  const t = el.textContent;
+  el.disabled = true; el.textContent = "Сохраняю…";
+  wSend({ date, tips, start: same ? "" : start, end: same ? "" : end }, m => `✅ Записал · за месяц ${money(m.total)}`).finally(() => { el.disabled = false; el.textContent = t; });
 };
 ACT.wOff = () => { const date = $("#wDay").value; wSend({ date, off: true, tips: $("#wTips").value.trim() }, () => "Отметил: не работал"); };
 ACT.wReset = () => { const date = $("#wDay").value; wSend({ date, tips: $("#wTips").value.trim() }, () => "Время — как в графике"); };
@@ -2221,7 +2357,7 @@ async function renderAllergens() {
   setHead("Аллергены");
   loading();
   let d;
-  try { d = S.al || (S.al = await api("allergens")); } catch (e) { return fail(e); }
+  try { d = S.al = await rd("allergens", {}, { ttl: 120000, live: true }); } catch (e) { return fail(e); }
   const codes = Object.keys(d.titles);
   let html = `<input class="search" id="alq" placeholder="Поиск позиции">
     <div class="muted small" style="margin:0 4px 6px">Показать позиции <b>без</b>:</div>
@@ -3052,13 +3188,14 @@ async function renderAdminMenu() {
   setHead("Меню", venue() ? "правка и показ" : "что показывать");
   S.am = S.am || { mode: "bar", open: new Set() };
   if (!S.amData) loading();
-  try { S.amData = await api("admin_menu"); } catch (e) { return fail(e); }
-  // правка меню бара — только у заведений с шаблонной таблицей; ответ-ошибка («правится в таблице») — остаётся одно скрытие
-  S.amEdit = null;
-  if (venue()) try { S.amEdit = await api("admin_barmenu"); } catch (e) { S.amEdit = null; }
+  // три чтения сразу (раньше шли по очереди), из кэша — мгновенно
+  // правка меню бара — только у заведений с шаблонной таблицей; ответ-ошибка («правится в таблице») — остаётся
   // правка меню кухни — так же, только у заведений с папкой; грузим, когда открыта вкладка «Кухня»
-  S.amKit = undefined;
-  if (venue() && S.am.mode === "kitchen") try { S.amKit = await api("admin_kitchen"); } catch (e) { S.amKit = null; }
+  const wantK = venue() && S.am.mode === "kitchen";
+  try {
+    [S.amData, S.amEdit, S.amKit] = await Promise.all([rd("admin_menu", {}, { live: true }), venue() ? rd("admin_barmenu").catch(() => null) : null,
+      wantK ? rd("admin_kitchen").catch(() => null) : undefined]);
+  } catch (e) { return fail(e); }
   drawAdminMenu();
 }
 function drawAdminMenu() {
@@ -3090,7 +3227,7 @@ function drawAdminMenu() {
     drawAdminMenu();
     try {
       await api("admin_menu_hide", { kind, key, hide });  // на экране уже переключено — ответ не подставляем, чтобы не затереть быстрые нажатия
-      S.menu = null; LS.set("menu", null);
+      S.menu = null; LS.set("menu", null); rdDrop("menu", "admin_menu");
     } catch (e) { toast(e.message); if (hide) delete H()[kind][key]; else H()[kind][key] = 1; drawAdminMenu(); }
   }));
 }
@@ -3171,7 +3308,7 @@ ACT.bmFromTk = () => {
   toast("Состав вставлен — не забудь сохранить");
 };
 function bmApply(r, msg) {
-  S.amEdit = r; S.menu = null; LS.set("menu", null);
+  S.amEdit = r; S.menu = null; LS.set("menu", null); rdDrop("menu", "admin_menu", "admin_barmenu", "allergens");
   if (S.bm && S.bm.sk) S.am.open.add(S.bm.sk);
   toast(msg || "Сохранено");
 }
@@ -3342,7 +3479,7 @@ ACT.kiFromTk = () => {
   toast("Состав вставлен — не забудь сохранить");
 };
 function kiApply(r, msg) {
-  S.amKit = r; S.menu = null; LS.set("menu", null);
+  S.amKit = r; S.menu = null; LS.set("menu", null); rdDrop("menu", "admin_menu", "admin_kitchen", "allergens");
   if (S.ki && S.ki.sheet) S.am.open.add("kitchen|" + S.ki.sheet);
   toast(msg || "Сохранено");
 }
@@ -3425,7 +3562,7 @@ ACT.amSec = ds => { if (S.am.open.has(ds.k)) S.am.open.delete(ds.k); else S.am.o
 async function renderAdminTk() {
   setHead("Техкарты", "рецепты и заготовки");
   if (!S.tkAdm) loading();
-  try { S.tkAdm = await api("admin_tk"); } catch (e) { return fail(e); }
+  try { S.tkAdm = await rd("admin_tk", {}, { ttl: 60000, live: true }); } catch (e) { return fail(e); }
   drawAdminTk();
 }
 function drawAdminTk() {
@@ -3442,7 +3579,7 @@ ACT.tkAddSheet = async (ds, el) => {
   const name = $("#tkSheetName").value.trim();
   if (!name) return toast("Впиши название листа");
   el.disabled = true;
-  try { S.tkAdm = await api("admin_tk_save", { op: "add_sheet", name }); S.tk = null; toast("Лист создан"); drawAdminTk(); }
+  try { S.tkAdm = await api("admin_tk_save", { op: "add_sheet", name }); S.tk = null; rdDrop("tk", "admin_tk"); rdPut("admin_tk", {}, S.tkAdm); toast("Лист создан"); drawAdminTk(); }
   catch (e) { toast(e.message); el.disabled = false; }
 };
 
@@ -3712,10 +3849,10 @@ async function renderInviteForm() {
   if (bus || !S.me.is_owner) {  // ставки назначает только владелец; у Bus их нет вовсе: роли берём из списка приглашений
     try { roles = (await api("admin_invites")).roles.map(r => ({ role: r, rate: 0, coef: 1 })); } catch (e) { return fail(e); }
   } else try {
-    const p = await api("admin_pay");
+    const p = await rd("admin_pay");
     roles = p.roles.map(r => ({ role: r.role, rate: r.rate_set ? r.rate : 0, coef: r.coef }));
   } catch (e) {
-    try { roles = (await api("admin_rates")).roles.map(r => ({ role: r.role, rate: r.rate, coef: 1 })); } catch (e2) { return fail(e2); }
+    try { roles = (await rd("admin_rates")).roles.map(r => ({ role: r.role, rate: r.rate, coef: 1 })); } catch (e2) { return fail(e2); }
   }
   S.invRoles = roles;
   S.invVia = bus ? "mail" : "telegram";
@@ -3878,7 +4015,7 @@ ACT.stPerms = () => push(renderAdminPerms);
 async function renderAdminPerms() {
   setHead("Права", "по ролям");
   loading();
-  try { S.pm = await api("admin_perms"); } catch (e) { return fail(e); }
+  try { S.pm = await rd("admin_perms", {}, { live: true, ok: () => !S.pmPend }); } catch (e) { return fail(e); }
   drawAdminPerms();
 }
 function drawAdminPerms() {
@@ -3901,7 +4038,7 @@ async function pmSetRole(role, key, val) {
   sync(val); S.pmPend++;
   try {
     const r = await api("admin_perms_save", { role, key, value: val });
-    if (--S.pmPend === 0) S.pm = r;
+    if (--S.pmPend === 0) { S.pm = r; rdPut("admin_perms", {}, r); }
     toast("Сохранено");
   } catch (e) {
     S.pmPend--;
@@ -3912,7 +4049,7 @@ async function pmSetRole(role, key, val) {
 async function renderAdminSettings() {
   setHead("Настройки бара");
   if (!S.st) loading();
-  try { S.st = { d: await api("admin_settings"), draft: {} }; } catch (e) { return fail(e); }
+  try { S.st = { d: await rd("admin_settings", {}, { live: true, ok: () => !(S.st && Object.keys(S.st.draft).length) }), draft: {} }; } catch (e) { return fail(e); }
   drawAdminSettings();
 }
 function stVal(key, item) { return key in S.st.draft ? S.st.draft[key] : item ? item.value : undefined; }
@@ -4009,7 +4146,7 @@ ACT.stSave = async (ds, el) => {
   el.disabled = true;
   try {
     const r = await api("admin_settings_save", { values: S.st.draft });
-    S.st = { d: r, draft: {} };
+    S.st = { d: r, draft: {} }; rdPut("admin_settings", {}, r);
     if (r.cfg && S.me) S.me.cfg = r.cfg;  // название и разделы меняются в приложении сразу
     toast(r.made && r.made.length ? `Сохранено. Создано: ${r.made.join(", ")}` : "Сохранено");
     drawAdminSettings();
@@ -4029,7 +4166,7 @@ async function renderRates() {
   setHead("Ставка за час");
   loading();
   let r;
-  try { r = await api("admin_rates"); } catch (e) { return fail(e); }
+  try { r = await rd("admin_rates"); } catch (e) { return fail(e); }
   view.innerHTML = `<div class="card" style="padding:0"><div class="list" style="margin:0">${r.roles.map(x => `<div class="item"><div class="grow"><div class="t">${h(x.role)}</div>
       <div class="s">${r.waiter_roles.includes(x.role) ? "считает деньги в приложении" : "пока не используется"}</div></div>
       <input class="f num" style="max-width:96px" type="number" inputmode="numeric" min="0" step="10" value="${x.rate || ""}" placeholder="0" data-role="${h(x.role)}">
@@ -4044,7 +4181,7 @@ ACT.aRatesSave = async (ds, el) => {
   try {
     for (const inp of view.querySelectorAll("input[data-role]")) {
       if (inp.value.trim() === (S.ratesWas[inp.dataset.role] || "")) continue;
-      await api("admin_rate_set", { role: inp.dataset.role, rate: Number(inp.value || 0) });
+      await api("admin_rate_set", { role: inp.dataset.role, rate: Number(inp.value || 0) }); rdDrop("admin_rates", "admin_pay");
     }
     toast("Ставки сохранены"); back();
   } catch (e) { toast(e.message); el.disabled = false; }
@@ -4061,10 +4198,11 @@ ACT.aPay = () => { S.pay = S.pay || { seg: "people" }; push(renderPay); };
 async function renderPay() {
   setHead("Ставки и чаевые", "деньги");
   S.pay = S.pay || { seg: "people" };
+  if (!S.pay.d) { const c = LS.get("r:admin_pay"); if (c) { S.pay.d = c; S.pay.at = 0; } }  // с прошлого раза: рисуем сразу, свежее — ниже
   const stale = !S.pay.d || Date.now() - (S.pay.at || 0) > 15000;
   if (S.pay.d) drawPay(); else loading();
   if (!stale) return;
-  try { S.pay.d = await api("admin_pay"); S.pay.at = Date.now(); } catch (e) { return view.dataset.s === "renderPay" && !S.pay.d ? fail(e) : toast(e.message); }
+  try { S.pay.d = await api("admin_pay"); S.pay.at = Date.now(); LS.set("r:admin_pay", S.pay.d); } catch (e) { return view.dataset.s === "renderPay" && !S.pay.d ? fail(e) : toast(e.message); }
   if (view.dataset.s === "renderPay") drawPay();
 }
 function drawPay() {
@@ -4144,7 +4282,7 @@ function payRefresh(force) {
 /** Записать правку; запросы идут по очереди, чтобы ответы не обгоняли друг друга. */
 function paySave(body, msg) {
   const run = async () => {
-    try { S.pay.d = await api("admin_pay_save", body); S.pay.at = Date.now(); toast(msg || "Сохранено"); payRefresh(); return true; }
+    try { S.pay.d = await api("admin_pay_save", body); S.pay.at = Date.now(); LS.set("r:admin_pay", S.pay.d); toast(msg || "Сохранено"); payRefresh(); return true; }
     catch (e) { toast(e.message); payRefresh(true); return false; }
   };
   payQ = payQ.then(run, run);
@@ -4404,7 +4542,7 @@ ACT.aUserDel = async (ds, el) => {
 async function loadUserPerms(u) {
   S.pmUser = u;
   if (!feat().perms) { const b = $("#uPerms"); if (b) b.innerHTML = ""; return; }
-  try { S.pm = await api("admin_perms"); } catch (e) { const b = $("#uPerms"); if (b) b.innerHTML = ""; return; }  // у Bus таблицы нет
+  try { S.pm = await rd("admin_perms"); } catch (e) { const b = $("#uPerms"); if (b) b.innerHTML = ""; return; }  // у Bus таблицы нет
   drawUserPerms();
 }
 function drawUserPerms() {
@@ -4425,7 +4563,7 @@ ACT.uPerm = async ds => {
   put(val); drawUserPerms(); S.pmPend++;
   try {
     const r = await api("admin_perms_save", { user_id: Number(id), key, value: val });
-    if (--S.pmPend === 0) S.pm = r;
+    if (--S.pmPend === 0) { S.pm = r; rdPut("admin_perms", {}, r); }
     toast("Сохранено");
   } catch (e) { S.pmPend--; put(prev); toast(e.message); }
   drawUserPerms();
@@ -4495,14 +4633,14 @@ ACT.aNm = async (ds, el) => {
   } catch (e) { toast(e.message); }
   el.disabled = false;
 };
-ACT.aRefresh = async (ds, el) => { el.disabled = true; try { await api("admin_refresh"); S.tk = null; S.tkAdm = undefined; S.al = null; toast("Обновил"); } catch (e) { toast(e.message); } el.disabled = false; };
-ACT.aAllergen = async (ds, el) => { el.disabled = true; try { const r = await api("admin_allergen_fill"); S.al = null; toast(r.added ? `Добавил позиций: ${r.added}` : "Новых позиций нет"); if (tg) tg.openLink(r.url); else window.open(r.url); } catch (e) { toast(e.message); } el.disabled = false; };
+ACT.aRefresh = async (ds, el) => { el.disabled = true; try { await api("admin_refresh"); rdDrop("tk", "admin_tk", "allergens", "menu", "admin_menu", "admin_barmenu", "admin_kitchen", "stock", "orders", "admin_stock"); S.tk = null; S.tkAdm = undefined; S.al = null; toast("Обновил"); } catch (e) { toast(e.message); } el.disabled = false; };
+ACT.aAllergen = async (ds, el) => { el.disabled = true; try { const r = await api("admin_allergen_fill"); S.al = null; rdDrop("allergens", "menu"); toast(r.added ? `Добавил позиций: ${r.added}` : "Новых позиций нет"); if (tg) tg.openLink(r.url); else window.open(r.url); } catch (e) { toast(e.message); } el.disabled = false; };
 ACT.aOpen = ds => push(ds.s === "tips" ? () => renderAdminTips() : () => renderAdminSalary(0));
 /** Только просмотр: выбор листа здесь не меняет, куда пишется неделя. */
 async function renderAdminTips(tab) {
   setHead("К выдаче за неделю"); loading();
   try {
-    const t = await api("admin_tips", tab ? { tab } : {});
+    const t = await rd("admin_tips", tab ? { tab } : {}, { live: true });
     view.innerHTML = `<div class="chips wrap" style="margin-bottom:8px">${t.tabs.map(x => `<button class="chip ${x === t.tab ? "on" : ""}" data-act="aTipsTab" data-t="${h(x)}">${h(x)}${x === t.current ? " · сейчас" : ""}</button>`).join("")}</div>
       <div class="card"><h2>Лист «${h(t.tab)}»</h2><div class="muted small" style="margin:-4px 0 8px">${t.tab === t.current ? "эта неделя" : t.monday ? `неделя с ${h(human(t.monday))}` : "старая неделя"}</div><table class="t"><tr><th>Кто</th><th class="r">Взял</th><th class="r">К выдаче</th></tr>
       ${t.people.map(p => `<tr><td>${h(p.name)}</td><td class="r">${h(p.took || "—")}</td><td class="r"><b>${h(p.pay || "—")}</b></td></tr>`).join("")}</table></div>`;
@@ -4511,7 +4649,7 @@ async function renderAdminTips(tab) {
 async function renderAdminSalary(off) {
   setHead("Зарплата всех"); loading();
   try {
-    const s = await api("admin_salary", { offset: off });
+    const s = await rd("admin_salary", { offset: off }, { live: true });
     const sum = s.rows.reduce((a, r) => a + (r.total || 0), 0);
     view.innerHTML = `<div class="monthnav"><button data-act="aSal" data-o="${off - 1}">‹</button><b>${h(s.title)}</b><button data-act="aSal" data-o="${off + 1}" ${off >= 0 ? "disabled" : ""}>›</button></div>
       ${s.live ? `<div class="muted small" style="margin-bottom:6px"><span class="tag warn">идёт месяц</span> по «ТабельБот», итог — после закрытия месяца</div>` : ""}
@@ -5426,7 +5564,7 @@ function vnBarTimer() {
  * и ссылку на бота; в боте человек нажимает это же число; сайт опрашивает web_login_poll и получает ключ входа.
  * Ключ лежит в этом браузере (WEB_KEY) 30 дней; выйти — «Ещё» → «Компьютер».
  */
-function webForget() { WEBS = null; try { localStorage.removeItem(WEB_KEY); } catch (e) {} }
+function webForget() { WEBS = null; try { localStorage.removeItem(WEB_KEY); } catch (e) {} LS.clear(); }  // выход: и кэш экранов этого человека
 function webDevice() {
   const ua = navigator.userAgent;
   const b = /YaBrowser/.test(ua) ? "Яндекс Браузер" : /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox"
@@ -5713,19 +5851,48 @@ function startUI() {
   go(list.includes(start) ? start : "home");
 }
 
-/** Заранее подгружаем другие вкладки в кэш, чтобы они открывались мгновенно. */
+/**
+ * Заранее подгружаем в кэш то, что человеку доступно и часто нужно, чтобы экраны открывались мгновенно.
+ * Когда главная нарисована и сеть свободна: по очереди (не больше двух запросов разом), не чаще раза в 5 минут (метка «pf_at»),
+ * только то, к чему у человека есть доступ (модули, права, заведение/Bus) — чтобы не ловить отказы.
+ */
+const PF_EVERY = 5 * 60 * 1000;
 function prefetch() {
   if (S.tab !== "vinyl" && mod("vinyl")) setTimeout(() => vnPrefetch(), 800);  // вкладку винила открыли сразу — она сама подгрузит
   if (S.me.is_guest) return;
-  setTimeout(async () => {
-    const jobs = [];
-    if (mod("schedule")) jobs.push(["sch0", "schedule", { offset: 0 }]);
-    if (mod("menu")) jobs.push(["menu", "menu", {}]);
-    if (S.me.is_owner) jobs.push(["adm", "admin_overview", {}]);
-    await Promise.all(jobs.map(async ([key, action, params]) => {
-      try { const d = await api(action, params); LS.set(key, d); if (key === "menu") preloadPhotos(d); } catch (e) {}
-    }));
-  }, 300);
+  const go = () => (window.requestIdleCallback ? requestIdleCallback(prefetchRun, { timeout: 4000 }) : prefetchRun());
+  setTimeout(go, 1500);
+}
+function prefetchJobs() {
+  const me = S.me, jobs = [], bar = me.can_bar;
+  const add = (key, action, params, on) => { if (on) jobs.push({ key, action, params: params || {} }); };
+  add("sch0", "schedule", { offset: 0 }, mod("schedule"));
+  add("menu", "menu", {}, mod("menu"));
+  add("r:tk", "tk", {}, bar && mod("tk"));
+  add("r:stock", "stock", {}, bar && mod("stock"));
+  add("r:admin_tk", "admin_tk", {}, venue() && canEd("edit_tk") && mod("tk"));
+  add("myh0", "my_hours", { offset: 0 }, me.can_hours && mod("hours"));
+  add("wm0", "waiter_month", { offset: 0 }, me.can_waiter && mod("waiters"));
+  add("r:allergens", "allergens", {}, mod("menu"));
+  add("adm", "admin_overview", {}, me.is_owner);
+  return jobs;
+}
+async function prefetchRun() {
+  if (document.hidden || Date.now() - (LS.get("pf_at") || 0) < PF_EVERY) return;
+  LS.set("pf_at", Date.now());
+  const q = prefetchJobs();
+  const worker = async () => {
+    for (let j; (j = q.shift());) {
+      if (RD.fly[j.key] || Date.now() - (RD.t[j.key] || 0) < 60000) continue;  // только что грузили сами
+      try {
+        const d = await api(j.action, j.params);
+        if (j.key.startsWith("r:")) RD.mem[j.key] = d;
+        LS.set(j.key, d); RD.t[j.key] = Date.now();
+        if (j.key === "menu") preloadPhotos(d);
+      } catch (e) { /* нет доступа или связи — молча, это только про запас */ }
+    }
+  };
+  await Promise.all([worker(), worker()]);
 }
 
 (async function init() {
