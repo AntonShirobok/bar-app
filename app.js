@@ -4085,6 +4085,8 @@ async function renderAdminSettings() {
   setHead("Настройки бара");
   if (!S.st) loading();
   try { S.st = { d: await rd("admin_settings", {}, { live: true, ok: () => !(S.st && Object.keys(S.st.draft).length) }), draft: {} }; } catch (e) { return fail(e); }
+  // свой бот и таблицы, которые сервер сам создать не может (только общий сервер; у прежнего скрипта такого действия нет — тогда блока нет)
+  try { S.stBot = await api("admin_bot"); } catch (e) { S.stBot = null; }
   drawAdminSettings();
 }
 function stVal(key, item) { return key in S.st.draft ? S.st.draft[key] : item ? item.value : undefined; }
@@ -4127,7 +4129,18 @@ function drawAdminSettings() {
   const warn = d.warnings && d.warnings.length ? `<div class="card"><h2>Проверьте</h2>${d.warnings.map(w => `<div class="small">⚠️ ${h(w)}</div>`).join("")}</div>` : "";
   const perms = d.perms ? `<div class="card" style="padding:0"><div class="item tap chev" data-act="stPerms"><div class="grow"><div class="t">🔑 Права</div>
     <div class="s">Что видит и что может править каждая роль</div></div></div></div>` : "";
-  view.innerHTML = `${warn}${perms}${group(d.groups[0])}${mods}${d.groups.slice(1).map(group).join("")}${tables}
+  const sb = S.stBot, bot = sb && sb.bot;
+  const botState = { ok: "работает", conflict: "токен ещё опрашивает другой процесс — остановите бота на старом месте", error: "нет связи с Telegram", unauthorized: "токен отозван", starting: "запускается", stopped: "остановлен" };
+  const botCard = sb ? `<div class="card"><h2>Свой бот</h2>
+    <div class="muted small">${bot.connected ? `Подключён: @${h(bot.username)} — ${h(botState[bot.state] || bot.state)}.` : "Сейчас бар работает через общий бот «Барная книга». Свой бот — по желанию: создай его у @BotFather (/newbot) и вставь токен."}</div>
+    ${sb.note ? `<div class="small" style="margin-top:6px">⚠️ ${h(sb.note)}</div>` : ""}
+    <input class="f" id="stBotToken" placeholder="123456789:AAE…" autocomplete="off" spellcheck="false" style="margin-top:8px">
+    <div class="row"><button class="btn sm" data-act="stBotSave">${bot.connected ? "Заменить бота" : "Подключить бота"}</button>${bot.connected ? '<button class="btn sm ghost" data-act="stBotOff">Отключить</button>' : ""}</div>
+    <div class="muted small" style="margin-top:6px">Токен — как пароль: в таблицу он не пишется и после сохранения нигде не показывается.</div></div>` : "";
+  const formCard = sb && sb.form ? `<div class="card"><h2>Таблицы для разделов</h2><div class="small">${h(sb.form.text)}</div>
+    ${sb.form.url ? `<button class="btn" style="margin-top:8px" data-act="link" data-url="${h(sb.form.url)}">Открыть форму</button>` : ""}
+    <div class="muted small" style="margin-top:6px">Откройте под тем же аккаунтом Google, которым создавали бар.</div></div>` : "";
+  view.innerHTML = `${warn}${perms}${group(d.groups[0])}${mods}${d.groups.slice(1).map(group).join("")}${formCard}${botCard}${tables}
     <div style="height:64px"></div>
     <div class="savebar ${dirty ? "on" : ""}"><button class="btn" data-act="stSave">Сохранить изменения${dirty ? ` (${dirty})` : ""}</button></div>`;
   view.querySelectorAll("[data-st]").forEach(inp => inp.addEventListener("input", () => {
@@ -4183,9 +4196,28 @@ ACT.stSave = async (ds, el) => {
     const r = await api("admin_settings_save", { values: S.st.draft });
     S.st = { d: r, draft: {} }; rdPut("admin_settings", {}, r);
     if (r.cfg && S.me) S.me.cfg = r.cfg;  // название и разделы меняются в приложении сразу
-    toast(r.made && r.made.length ? `Сохранено. Создано: ${r.made.join(", ")}` : "Сохранено");
+    if (r.form && S.stBot) S.stBot.form = r.form;  // раздел включили, а таблицы на Диске создаёт форма от имени владельца
+    toast(r.form ? "Сохранено. Для новых разделов нужны таблицы — см. «Таблицы для разделов» внизу" : r.made && r.made.length ? `Сохранено. Создано: ${r.made.join(", ")}` : "Сохранено");
     drawAdminSettings();
   } catch (e) { toast(e.message); el.disabled = false; }
+};
+async function stBotApply(token, el) {
+  el.disabled = true;
+  try {
+    const r = await api("admin_settings_save", { bot_token: token });
+    S.stBot = { ...(S.stBot || {}), bot: r.bot, note: r.bot.note || "" };
+    toast(r.bot.connected ? "Бот @" + r.bot.username + " подключён" : "Свой бот отключён");
+    drawAdminSettings();
+  } catch (e) { toast(e.message); el.disabled = false; }
+}
+ACT.stBotSave = (ds, el) => {
+  const t = ($("#stBotToken") || {}).value;
+  if (!t || !t.trim()) { toast("Вставь токен от @BotFather"); return; }
+  stBotApply(t.trim(), el);
+};
+ACT.stBotOff = (ds, el) => {
+  if (!confirm("Отключить свой бот? Бар останется в общем боте «Барная книга», а этот бот перестанет отвечать.")) return;
+  stBotApply("", el);
 };
 ACT.stLook = async (ds, el) => {
   if (!confirm("Оформить таблицы бара заново? Поменяются только цвета, ширина колонок и подсказки — данные останутся.")) return;
@@ -4637,6 +4669,10 @@ ACT.aSaveUser = async (ds, el) => {
   try {
     const r = await api("admin_user_update", body);
     if (r.timesheet && r.timesheet.created) toast("Сохранил и завёл личный табель");
+    else if (r.timesheet && r.timesheet.form) {  // общий сервер: файл на Диске владельца создаёт форма от его имени
+      toast("Сохранил. Личный табель создаёт форма");
+      if (confirm("Личный табель создаётся на Диске владельца. Открыть форму? (заходи тем же аккаунтом Google, которым создавали бар)")) ACT.link({ url: r.timesheet.form });
+    }
     else if (r.timesheet && r.timesheet.error) toast("Сохранил, но табель не завёлся: " + r.timesheet.error);
     const u = S.adm && S.adm.users.find(x => x.id === id);
     if (u) { Object.assign(u, { role: body.role, schedule_name: body.schedule_name, tips_name: body.tips_name, new: false }); LS.set("adm", S.adm); }
