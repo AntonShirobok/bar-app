@@ -519,11 +519,13 @@ function monthCard(r) {
 }
 ACT.moMonth = ds => { S.money.offset = Math.min(0, S.money.offset + Number(ds.d)); renderMoneyHistory(); };
 
+/** Запрос недели: с правом «Чаевые всех» (tips_all) — вместе с командой (часы, «Взял», «К выдаче» каждого). */
+const weekReq = () => ({ offset: S.money.week, ...(S.me.perms && S.me.perms.tips_all ? { team: 1 } : {}) });
 async function renderWeekDetail() {
   setHead("Неделя", S.me.tips_name || "");
   loading();
   let w;
-  try { w = await rd("week", { offset: S.money.week }, { live: true }); } catch (e) {
+  try { w = await rd("week", weekReq(), { live: true }); } catch (e) {
     view.innerHTML = `<div class="card">${empty("😕", h(e.message))}${S.money.week ? '<button class="btn ghost" data-act="week" data-d="1">К текущей неделе</button>' : ""}</div>`;
     return;
   }
@@ -538,7 +540,7 @@ function weekCard(w) {
     ${w.archived ? '<div class="muted small">из архива недель</div>' : ""}`;
   if (me) html += `<div class="row between" style="margin:10px 0 4px"><div><div class="muted small">Тебе к выдаче</div><div class="big num">${h(me.pay || "—")}</div></div>
     <div class="right"><div class="muted small">Взял</div><div class="num" style="font-size:18px;font-weight:600">${h(me.took || "—")}</div></div></div>`;
-  else html += `<div class="muted small" style="margin:8px 0">Не нашёл «${h(w.tips_name)}» на листе «${h(w.tab)}».</div>`;
+  else if (w.tips_name) html += `<div class="muted small" style="margin:8px 0">Не нашёл «${h(w.tips_name)}» на листе «${h(w.tab)}».</div>`;
   html += `<table class="t" style="margin-top:6px"><tr><th>День</th><th class="r">Мои часы</th><th class="r">Бар</th><th class="r">Зал</th></tr>`;
   const today = S.me.today;
   w.days.forEach((d, i) => {
@@ -550,8 +552,16 @@ function weekCard(w) {
       <td class="r">${h(d.bar || "—")}</td><td class="r">${h(d.hall || "—")}</td></tr>`;
   });
   html += `</table><div class="muted small" style="margin-top:6px">${w.archived ? "Архив" : "Лист"} «${h(w.tab)}»${w.netmonet ? ` · Нетмонет ${h(w.netmonet)}` : ""}</div>`;
-  if (S.money.week === 0) html += `<button class="btn" data-act="hoursForm">＋ Записать часы</button>`;
-  return html + "</div>";
+  if (S.money.week === 0 && S.me.can_hours) html += `<button class="btn" data-act="hoursForm">＋ Записать часы</button>`;
+  return html + "</div>" + weekTeamCard(w);
+}
+/** Чаевые всей команды за неделю — по праву tips_all: тому, кому владелец доверил раздачу (только смотреть). */
+function weekTeamCard(w) {
+  if (!w.team) return "";
+  if (!w.team.length) return `<div class="card"><h2>Команда</h2><div class="muted small">На листе «${h(w.tab)}» пока никого.</div></div>`;
+  return `<div class="card"><h2>Команда</h2><table class="t"><tr><th>Кто</th><th class="r">Часы</th><th class="r">Взял</th><th class="r">К выдаче</th></tr>
+    ${w.team.map(p => `<tr class="${w.me && w.me.person === p.name ? "hl" : ""}"><td>${h(p.name)}</td><td class="r">${p.hours ? hrs(p.hours) : '<span class="muted">—</span>'}</td>
+      <td class="r">${h(p.took || "—")}</td><td class="r"><b>${h(p.pay || "—")}</b></td></tr>`).join("")}</table></div>`;
 }
 ACT.week = ds => { S.money.week = Math.min(0, S.money.week + Number(ds.d)); renderWeekDetail(); };
 
@@ -644,7 +654,7 @@ ACT.hoursForm = () => push(renderHoursForm);
 ACT.hoursDel = async ds => {
   if (!(await confirmBox(`Удалить часы за ${human(ds.date)}?`))) return;
   // сразу убираем часы с экрана и из кэша недели; запрос — в фоне, не получилось — вернём как было
-  const key = rdKey("week", { offset: S.money.week }), w = RD.mem[key], i = w && w.me ? w.days.findIndex(d => d.date === ds.date) : -1;
+  const key = rdKey("week", weekReq()), w = RD.mem[key], i = w && w.me ? w.days.findIndex(d => d.date === ds.date) : -1;
   const prev = i >= 0 ? { hours: w.me.hours[i], sent: w.me.sent ? w.me.sent[i] : undefined } : null;
   const paint = () => { if (view.dataset.s === "renderWeekDetail" && w) view.innerHTML = weekCard(w); };
   if (prev) { w.me.hours[i] = ""; if (w.me.sent) w.me.sent[i] = ""; paint(); }
@@ -652,7 +662,7 @@ ACT.hoursDel = async ds => {
   try {
     const r = await api("hours_delete", { date: ds.date });
     toast(`Удалил${r.old ? ` (было ${r.old} ч)` : ""}`);
-    if (prev) rdPut("week", { offset: S.money.week }, w);
+    if (prev) rdPut("week", weekReq(), w);
     rdStale("week", "money");
     if (!prev) rerun();
   } catch (e) {
@@ -1915,6 +1925,7 @@ function renderMore() {
   html += group("Моё", [
     S.me.can_hours && mod("hours") && tile("myhours", "🕒", "Мои часы", "смены по дням"),
     S.me.can_waiter && mod("waiters") && tile("waiter", "💵", "Смены и чаевые", "деньги за месяц"),
+    !S.me.is_owner && S.me.perms && S.me.perms.tips_all && mod("tips") && tile("teamTips", "🫙", "Чаевые команды", "кто сколько за неделю"),
     S.me.can_quiz && mod("quiz") && !quizBeta() && tile("quiz", "🎓", "Тесты", "меню, аллергены, стандарты"),
     tile("profile", "🙋", "Профиль", h(S.me.role || "роль не назначена"))]);
   html += group("Общее", [
@@ -1935,7 +1946,7 @@ ACT.theme = ds => {
   applyTheme(THEME, true);
   renderMore();
 };
-ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, dev: renderDev, schedfill: renderAdminSchedfill, admin: renderAdmin, profile: renderProfile, web: renderWeb,
+ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, dev: renderDev, schedfill: renderAdminSchedfill, admin: renderAdmin, profile: renderProfile, web: renderWeb, teamTips: () => { S.money.week = 0; return renderWeekDetail(); },
   mgMenu: renderAdminMenu, mgTk: renderAdminTk, mgStock: renderStock, mgSched: renderSchedEd, mgStaff: () => renderAdminList("users") }[ds.s]);
 
 // ---------- в разработке: то, что пока пробует только владелец ----------
