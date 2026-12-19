@@ -398,7 +398,7 @@ function drawHome(d) {
   const toL = () => { if (html) parts.push(["L", html]); html = ""; }, toR = () => { if (html) parts.push(["R", html]); html = ""; };
 
   // 1б. смена по шагам — в день смены, если раздел включён (лента заменяет плитки «Записать часы» и «Сток»)
-  if (d.flow && mod("shiftflow")) { html += flowCard(d.flow); toL(); }
+  if (d.flow && modOn("shiftflow")) { html += flowCard(d.flow); toL(); }
 
   // 2. деньги за месяц: сумма, полоса «ставка / процент», плитки
   if (d.month) {
@@ -449,7 +449,7 @@ function drawHome(d) {
     qa.push(`<div class="card tapcard qa" data-act="openStock"><span class="qa-ic">📦</span><b>Сток</b>
     <small style="color:${mk || od ? "var(--warn)" : "var(--ok)"}">${txt}</small></div>`);
   }
-  if (d.flow && mod("shiftflow")) qa.length = d.waiter ? 1 : 0;  // часы и сток — шаги ленты
+  if (d.flow && modOn("shiftflow")) qa.length = d.waiter ? 1 : 0;  // часы и сток — шаги ленты
   if (qa.length) html += `<div class="qa-grid ${qa.length === 1 ? "one" : ""}">${qa.join("")}</div>`;
   toL();
 
@@ -492,7 +492,9 @@ function flAtLabel(at) {
   const [w, m0] = String(at || "s:0").split(":"), m = +m0, a = w === "s" ? "начала" : "конца";
   return m === 0 ? (w === "s" ? "в начале смены" : "в конце смены") : m < 0 ? `за ${flDur(-m)} до ${a}` : `через ${flDur(m)} после ${a}`;
 }
-const canFlow = () => mod("shiftflow") && (S.me.is_owner || canEd("edit_flow"));
+/** Бета-раздел: только явно включённый (старый скрипт заведения о нём не знает — modules без ключа). */
+const modOn = k => cfg().modules[k] === true;
+const canFlow = () => modOn("shiftflow") && (S.me.is_owner || canEd("edit_flow"));
 
 /** Карточка «Смена по шагам» на главной. */
 function flowCard(f) {
@@ -2733,7 +2735,7 @@ function drawAdminHome() {
     ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", venue() ? "Править и скрывать позиции" : "Скрыть разделы и позиции") : ""}
     ${venue() && mod("tk") ? t("aSec", "tk", "📋", "Техкарты", "Править рецепты и заготовки") : ""}
     ${venue() && mod("schedule") && S.schedEdOk ? t("aSec", "sched", "🗓", "График · Править смены", "Смены, люди, шаблоны") : ""}
-    ${mod("shiftflow") ? t("aSec", "inbox", "📥", "Входящие", "Раздать задачи на смену") + t("aSec", "flowEd", "🧭", "Шаги смены", "Приход, открытие, закрытие") : ""}
+    ${modOn("shiftflow") ? t("aSec", "inbox", "📥", "Входящие", "Раздать задачи на смену") + t("aSec", "flowEd", "🧭", "Шаги смены", "Приход, открытие, закрытие") : ""}
     ${t("aSec", "settings", "🛠", "Настройки бара", "Название, разделы, роли")}
     ${t("aSec", "data", "⚙️", "Данные", a.bot_online ? "бот на связи" : "бот не на связи", !a.bot_online)}
   </div>`;
