@@ -1074,13 +1074,12 @@ function nlDrawSchedule() {
   const days = new Date(d.year, d.month, 0).getDate();
   const todayD = dt(d.today), isCur = todayD.getFullYear() === d.year && todayD.getMonth() + 1 === d.month, tday = isCur ? todayD.getDate() : 0;
   if (!sc.day || sc.day > days) sc.day = tday || 1;
-  if (!sc.mode) sc.mode = d.me ? "mine" : "all";
-  if (!d.me) sc.mode = "all";
+  if (sc.mode !== "mine" || !d.me) sc.mode = "cal";
   const mine = {};
   d.mine.forEach(x => { const k = dt(x.day).getDate(); (mine[k] = mine[k] || []).push(x); });
   const wdOf = i => new Date(d.year, d.month - 1, i).getDay();
-  if (d.me) html += `<div class="seg nl-seg"><button data-act="schMode" data-m="mine" class="${sc.mode === "mine" ? "on" : ""}">Мои смены</button>
-    <button data-act="schMode" data-m="all" class="${sc.mode === "all" ? "on" : ""}">Весь бар</button></div>`;
+  if (d.me) html += `<div class="seg nl-seg"><button data-act="schMode" data-m="cal" class="${sc.mode === "cal" ? "on" : ""}">Календарь</button>
+    <button data-act="schMode" data-m="mine" class="${sc.mode === "mine" ? "on" : ""}">Мои смены списком</button></div>`;
   else html += nlNote("calendar", "Тебя нет в графике", "Владелец ещё не связал тебя с графиком — ниже общий");
 
   if (sc.mode === "mine") {
@@ -1097,17 +1096,24 @@ function nlDrawSchedule() {
         <span class="nl-sq nl-dnum num">${i}</span><span class="nl-tx"><b class="num">${time}</b><small>${sub}</small></span>
         <span class="nl-chev">${x.hours ? `<span class="num">${hrs(x.hours)} ч</span>` : ""}${nlSvg("right")}</span></button>`; }).join("")).join("")}</div>`;
   } else {
-    const lead = (wdOf(sc.day) + 6) % 7, mon = sc.day - lead;
-    const cells = [];
-    for (let k = 0; k < 7; k++) {
-      const i = mon + k, ok = i >= 1 && i <= days;
-      cells.push(ok ? `<button data-act="schPick" data-i="${i}" class="${i === sc.day ? "sel" : ""} ${mine[i] ? "mine" : ""} ${i === tday ? "today" : ""}">${NL_WD[wdOf(i)]}<b class="num">${i}</b></button>`
-        : `<span></span>`);
+    // календарь месяца, как было: свои смены подсвечены, под ним — выбранный день
+    if (d.me) {
+      const timed = d.mine.filter(x => x.start), total = timed.reduce((a, x) => a + (x.hours || 0), 0);
+      html += `<div class="nl-calsum"><span><b class="num">${timed.length}</b> ${plural(timed.length, "смена", "смены", "смен")} · <b class="num">${hrs(total)}</b> ч</span>
+        <span class="link" data-act="calendar">В календарь телефона ›</span></div>`;
     }
-    html += `<div class="card nl-weekc"><div class="nl-week"><button class="nav" data-act="schWeek" data-d="-7" ${mon <= 1 ? "disabled" : ""} aria-label="Прошлая неделя">${nlSvg("left")}</button>
-      <div class="nl-days">${cells.join("")}</div><button class="nav" data-act="schWeek" data-d="7" ${mon + 7 > days ? "disabled" : ""} aria-label="Следующая неделя">${nlSvg("right")}</button></div></div>`;
+    const lead = (wdOf(1) + 6) % 7;
+    html += `<div class="nl-cal">${["пн", "вт", "ср", "чт", "пт", "сб", "вс"].map(w => `<div class="wd">${w}</div>`).join("")}${"<div></div>".repeat(lead)}`;
+    for (let i = 1; i <= days; i++) {
+      const my = mine[i] || [], first = my.find(x => x.start) || my[0];
+      const cls = [my.length ? (first && first.start ? "mine" : "mark") : "", i === sc.day ? "sel" : "", i === tday ? "today" : "", tday && i < tday ? "past" : ""].join(" ");
+      html += `<button class="${cls}" data-act="schPick" data-i="${i}"><b class="num">${i}</b><small class="num">${first ? h(first.start || first.text) : ""}</small></button>`;
+    }
+    html += `</div>`;
     const iso = `${d.year}-${String(d.month).padStart(2, "0")}-${String(sc.day).padStart(2, "0")}`;
-    html += `<div class="nl-dayh"><b>${sc.day === tday ? "Сегодня" : h(human(iso))}</b>${d.me && !mine[sc.day] ? `<small>у тебя выходной</small>` : ""}</div>`;
+    html += `<div id="dayPanel" class="nl-dayh"><b>${sc.day === tday ? "Сегодня" : h(human(iso))}</b>${d.me && !mine[sc.day] ? `<small>у тебя выходной</small>` : ""}</div>`;
+    (mine[sc.day] || []).forEach(x => { html += `<div class="card nl-myday"><b class="num">${x.start ? (x.noEnd ? `с ${x.start}` : `${x.start}–${x.end}`) : h(x.text)}</b>
+      <small>${[x.section, x.station ? `точка ${x.station}` : "", x.hours ? `${hrs(x.hours)} ч` : ""].filter(Boolean).map(h).join(" · ")}</small></div>`; });
     const groups = {};
     for (const p of d.people) {
       const v = p.shifts[String(sc.day)];
@@ -1122,7 +1128,7 @@ function nlDrawSchedule() {
   view.innerHTML = html + wish;
 }
 ACT.schMode = ds => { S.sched.mode = ds.m; drawSchedule(); };
-ACT.schPick = ds => { S.sched.day = Number(ds.i); S.sched.mode = "all"; drawSchedule(); };
+ACT.schPick = ds => { S.sched.day = Number(ds.i); S.sched.mode = "cal"; drawSchedule(); };
 ACT.schWeek = ds => {
   const d = S.schedData, days = new Date(d.year, d.month, 0).getDate();
   S.sched.day = Math.min(days, Math.max(1, S.sched.day + Number(ds.d))); drawSchedule();
