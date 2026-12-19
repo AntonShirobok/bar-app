@@ -321,7 +321,7 @@ if (tg) tg.BackButton.onClick(back);
   document.addEventListener("touchend", end);
   document.addEventListener("touchcancel", end);
 })();
-$("#tabs").addEventListener("click", e => { const b = e.target.closest("button[data-tab]"); if (b) { haptic(); go(b.dataset.tab); } });
+$("#tabs").addEventListener("click", e => { if (e.currentTarget.dataset.dragged) return; const b = e.target.closest("button[data-tab]"); if (b) { haptic(); go(b.dataset.tab); } });
 function onAct(e) {
   const el = e.target.closest("[data-act]");
   if (!el) return;
@@ -364,11 +364,12 @@ function donut(split) {
 
 async function renderHome() {
   setHead(firstName() ? `Привет, ${firstName()}` : "Главная", human(S.me.today));
+  if (newLook() && $("#headAct")) $("#headAct").innerHTML = `<button class="nl-ava" data-act="open" data-s="profile" aria-label="Профиль">${h(initialsOf(S.me.name || firstName()))}</button>`;
   if (S.booting) { const c = LS.get("dash"); if (c) drawHome(c); else loading(); return; }  // главную принесёт boot
   fresh("dash", "dashboard", {}, drawHome);
 }
 function initialsOf(name) {
-  const w = String(name || "").trim().split(/\s+/);
+  const w = String(name || "").replace(/[^\p{L}\s]/gu, " ").trim().split(/\s+/);
   return ((w[0] || "?")[0] + (w[1] ? w[1][0] : "")).toUpperCase();
 }
 const num0 = v => parseFloat(String(v || "").replace(/\s/g, "").replace(",", ".")) || 0;
@@ -379,7 +380,10 @@ function drawHome(d) {
   let html = "";
 
   // 1. ближайшая смена — цветная карточка
-  if (d.next) {
+  const nl = newLook();
+  if (d.next && nl) {
+    html += nlHero(d);
+  } else if (d.next) {
     const n = d.next, when = n.day === d.today ? "сегодня" : n.day === addDaysIso(d.today, 1) ? "завтра" : human(n.day);
     const team = n.team || [];
     html += `<div class="card hero2 tapcard" data-act="openSchedule" role="button" aria-label="Открыть график"><div class="row between small"><span>Ближайшая смена · ${h(when)}</span><span aria-hidden="true">График ›</span></div>
@@ -390,9 +394,11 @@ function drawHome(d) {
   } else if (!mod("schedule")) {
     // график выключен — карточки смены нет
   } else if (S.me.schedule_name) {
-    html += `<div class="card">${empty("🌴", "Ближайших смен в графике нет")}</div>`;
+    html += nl ? nlNote("sun", "Ближайших смен нет", "В графике пока пусто — загляни позже", 'data-act="openSchedule"')
+      : `<div class="card">${empty("🌴", "Ближайших смен в графике нет")}</div>`;
   } else {
-    html += `<div class="card">${empty("🙈", "Владелец ещё не связал тебя с графиком")}</div>`;
+    html += nl ? nlNote("calendar", "Графика пока нет", "Владелец ещё не связал тебя с графиком")
+      : `<div class="card">${empty("🙈", "Владелец ещё не связал тебя с графиком")}</div>`;
   }
 
   // на компьютере — две колонки: слева деньги, дела и бар; справа неделя и кто на смене (без пустот между рядами)
@@ -434,7 +440,8 @@ function drawHome(d) {
   if (d.week && d.week.me && S.me.can_hours) {
     html += weekCarouselHtml(d.week);
   } else if (!S.me.tips_name && S.me.can_hours) {
-    html += `<div class="card muted small">Деньги появятся, когда владелец свяжет тебя с таблицей чаевых.</div>`;
+    html += nl ? nlNote("wallet", "Деньги", "Появятся, когда владелец свяжет тебя с таблицей чаевых")
+      : `<div class="card muted small">Деньги появятся, когда владелец свяжет тебя с таблицей чаевых.</div>`;
   }
   toR();
 
@@ -457,7 +464,11 @@ function drawHome(d) {
   toL();
 
   // 5. бар сейчас — одной строкой
-  if (d.bar && mod("checkin")) {
+  if (d.bar && mod("checkin") && nl) {
+    const titles = d.bar.counter_titles || cfg().counters, cn = d.bar.counters || {};
+    html += `<div class="nl-list"><button class="nl-cell" data-act="openBar"><span class="nl-sq">${nlSvg("glass")}</span><span class="nl-tx"><b>${h(cfg().checkin_title)}</b>
+      <small>отметились ${d.bar.total}${titles.length ? " · " + titles.map(t => `${t.icon} ${(cn[t.key] || 0).toLocaleString("ru-RU")}`).join(" · ") : ""}</small></span><span class="nl-chev">${nlSvg("right")}</span></button></div>`;
+  } else if (d.bar && mod("checkin")) {
     const titles = d.bar.counter_titles || cfg().counters, cn = d.bar.counters || {};
     html += `<div class="card tapcard row between" data-act="openBar"><div><div class="small muted">${h(cfg().checkin_title)} · отметились ${d.bar.total}</div>
       ${titles.length ? `<div style="font-weight:600">${titles.map(t => `${t.icon} ${(cn[t.key] || 0).toLocaleString("ru-RU")}`).join(" · ")}</div>` : ""}</div><span class="chev"></span></div>`;
@@ -468,7 +479,10 @@ function drawHome(d) {
   if (d.today_team && d.today_team.length) {
     const groups = {};
     d.today_team.forEach(p => (groups[p.section] = groups[p.section] || []).push(p));
-    html += `<div class="card"><h2>Сегодня на смене</h2>${Object.entries(groups).map(([sec, ps]) => `<div class="muted small" style="margin-top:6px">${h(sec)}</div>
+    html += nl ? `<div class="card"><div class="nl-lbl"><span>Сегодня на смене</span>${mod("schedule") ? `<span class="link" data-act="openSchedule">График ›</span>` : ""}</div>
+      ${Object.entries(groups).map(([sec, ps]) => `<div class="nl-sect">${h(sec)}</div>${ps.map(p => `<div class="nl-who ${p.me ? "me" : ""}"><span class="nl-av">${h(initialsOf(p.name))}</span>
+        <span class="grow">${p.me ? "<b>Ты</b>" : h(p.name)}</span><span class="num">${p.start ? "с " + h(p.start) : ""}</span></div>`).join("")}`).join("")}</div>`
+    : `<div class="card"><h2>Сегодня на смене</h2>${Object.entries(groups).map(([sec, ps]) => `<div class="muted small" style="margin-top:6px">${h(sec)}</div>
       <div class="chips wrap">${ps.map(p => `<span class="chip ${p.me ? "on" : ""}">${h(p.name)} <span class="num">${p.start}</span></span>`).join("")}</div>`).join("")}</div>`;
   }
   toR();
@@ -479,6 +493,25 @@ function drawHome(d) {
   initWeekCarousel();
 }
 function addDaysIso(iso, n) { const x = dt(iso); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; }
+/** Новый вид: карточка ближайшей смены как в прототипе — метка «через N ч», крупное время, кто с тобой. */
+function nlHero(d) {
+  const n = d.next, today = n.day === d.today, team = n.team || [];
+  const when = today ? "Сегодня" : n.day === addDaysIso(d.today, 1) ? "Завтра" : human(n.day);
+  let tag = "";
+  if (today && n.start) {
+    const now = new Date(), [hh, mm] = n.start.split(":").map(Number), left = hh * 60 + mm - (now.getHours() * 60 + now.getMinutes());
+    tag = left > 0 ? (left >= 60 ? `через ${Math.round(left / 60)} ч` : `через ${left} мин`) : "идёт";
+  }
+  return `<div class="card nl-hero tapcard" data-act="openSchedule" role="button" aria-label="Открыть график">
+    <div class="nl-lbl"><span>${h(when)} · смена</span>${tag ? `<span class="nl-tag">${tag}</span>` : `<span>График ›</span>`}</div>
+    <div class="nl-time num">${n.no_end ? `с ${n.start}` : `${n.start}–${n.end}`}</div>
+    <div class="small">${hrs(n.hours)} ч${n.station ? ` · ${h(n.station)}` : ""}</div>
+    ${team.length ? `<div class="nl-meta"><span class="nl-avs">${team.slice(0, 4).map(t => `<span class="nl-av" title="${h(t)}">${h(initialsOf(t))}</span>`).join("")}</span>
+      <span class="small">с тобой ещё ${team.length}</span></div>` : ""}</div>`;
+}
+const nlSvg = k => `<svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${k === "right" ? '<path d="m9 6 6 6-6 6"/>' : NL_TILE[k]}</svg>`;
+/** Новый вид: спокойная строка-пояснение с иконкой вместо большого эмодзи. */
+const nlNote = (ic, t, sub, attr = "") => `<div class="card nl-note ${attr ? "tapcard" : ""}" ${attr}><span class="nl-sq">${nlSvg(ic)}</span><div><b>${h(t)}</b><small>${h(sub)}</small></div></div>`;
 ACT.openStock = () => push(renderStock);
 ACT.openSchedule = () => go("schedule");
 ACT.moHistory = () => push(renderMoneyHistory);
@@ -6317,9 +6350,9 @@ function nlPaint(base) {
 }
 function nlApply() {
   const r = document.documentElement;
-  if (!newLook()) { delete r.dataset.look; delete r.dataset.scheme; ["--accent", "--accent-text", "--link"].forEach(k => r.style.removeProperty(k)); return; }
+  if (!newLook()) { delete r.dataset.look; delete r.dataset.scheme; delete r.dataset.tone; ["--accent", "--accent-text", "--link"].forEach(k => r.style.removeProperty(k)); return; }
   const dark = r.dataset.theme ? r.dataset.theme === "dark" : tg ? tg.colorScheme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  r.dataset.look = "new"; r.dataset.scheme = dark ? "dark" : "light";
+  r.dataset.look = "new"; r.dataset.scheme = dark ? "dark" : "light"; r.dataset.tone = NL_TONE;
   nlPaint(cfg().accent);
   if (!$("#nlFont")) document.head.insertAdjacentHTML("beforeend", '<link id="nlFont" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap">');
   try { if (tg) { const bg = dark ? "#0f0f12" : "#f2f2f4"; if (tg.setHeaderColor) tg.setHeaderColor(bg); if (tg.setBackgroundColor) tg.setBackgroundColor(bg); if (tg.setBottomBarColor) tg.setBottomBarColor(dark ? "#1b1b20" : "#ffffff"); } }
@@ -6333,6 +6366,45 @@ function nlLens(tab) {
   if (String(i) === lens.style.getPropertyValue("--i")) return;
   lens.style.setProperty("--i", i); lens.classList.remove("jelly"); void lens.offsetWidth; lens.classList.add("jelly");
 }
+/** Новый вид: линзу меню можно вести пальцем — она едет за ним, под пальцем подсвечивается вкладка, отпустил — открылась. */
+(function nlLensDrag() {
+  const tb = $("#tabs"); let d = null;
+  const btns = () => [...tb.querySelectorAll("button[data-tab]")];
+  const at = x => { const bs = btns(); let k = 0; bs.forEach((b, j) => { const r = b.getBoundingClientRect(); if (x >= r.left) k = j; }); return k; };
+  tb.addEventListener("pointerdown", e => {
+    const lens = tb.querySelector(".nl-lens");
+    if (!lens || !newLook() || WEB || e.button > 0) return;
+    d = { x0: e.clientX, id: e.pointerId, lens, on: false, k: -1 };
+  });
+  tb.addEventListener("pointermove", e => {
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.on) {
+      if (Math.abs(e.clientX - d.x0) < 8) return;
+      d.on = true; try { tb.setPointerCapture(d.id); } catch (_) {}
+      d.lens.classList.remove("jelly"); d.lens.classList.add("drag");
+      if (tg && tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+    }
+    const tr = tb.getBoundingClientRect(), w = d.lens.offsetWidth;
+    const left = Math.max(6, Math.min(tr.width - 6 - w, e.clientX - tr.left - w / 2));
+    d.lens.style.left = left + "px";
+    const k = at(e.clientX);
+    if (k !== d.k) { d.k = k; btns().forEach((b, j) => b.classList.toggle("nl-hov", j === k)); haptic(); }
+  });
+  const end = e => {
+    if (!d || e.pointerId !== d.id) return;
+    const was = d; d = null;
+    if (!was.on) return;
+    if (tg && tg.enableVerticalSwipes) tg.enableVerticalSwipes();
+    btns().forEach(b => b.classList.remove("nl-hov"));
+    was.lens.classList.remove("drag"); was.lens.style.left = "";
+    tb.dataset.dragged = "1"; setTimeout(() => delete tb.dataset.dragged, 50);
+    const b = btns()[was.k];
+    if (e.type === "pointercancel" || !b) { nlLens(S.tab); return; }
+    was.lens.style.setProperty("--i", was.k);
+    go(b.dataset.tab);
+  };
+  tb.addEventListener("pointerup", end); tb.addEventListener("pointercancel", end);
+})();
 /** Плитки в новом виде: линейная иконка вместо эмодзи (как в прототипе). Нет пары — эмодзи остаётся. */
 const NL_TILE = {
   shield: '<path d="M12 3 4.5 6v5.5c0 4.5 3.2 8.3 7.5 9.5 4.3-1.2 7.5-5 7.5-9.5V6z"/>',

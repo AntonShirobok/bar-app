@@ -849,3 +849,49 @@ div.fl-tx { cursor: default; }
 .nl-big { display: grid; place-items: center; width: 56px; height: 56px; margin: 0 auto 8px; border-radius: 18px; background: color-mix(in srgb, var(--hint) 12%, transparent); color: var(--hint); }
 .nl-big .nl-ic { width: 28px; height: 28px; }
 :root[data-look="new"] .empty .e:has(.nl-big) { font-size: 0; line-height: 0; display: block; }
+/* линзу ведут пальцем: без пружины, чуть крупнее, вкладка под пальцем подсвечена */
+:root[data-look="new"]:not([data-web]) #tabs { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+:root[data-look="new"]:not([data-web]) .nl-lens.drag { transition: none; transform: scale(1.08, 1.12); }
+:root[data-look="new"]:not([data-web]) #tabs button.nl-hov { color: var(--link); }
+:root[data-look="new"]:not([data-web]) #tabs button.nl-hov .ic { transform: scale(1.1); }
+/* главная в новом виде (как в прототипе) */
+.nl-ava { width: 38px; height: 38px; border-radius: 50%; border: 0; display: grid; place-items: center; font-family: inherit; font-size: 14px; font-weight: 600;
+  background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .08); cursor: pointer; }
+.nl-lbl { color: var(--hint); font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.nl-lbl .link { color: var(--link); font-weight: 600; cursor: pointer; }
+.nl-hero { background: var(--accent); color: var(--accent-text); padding: 16px 16px 14px; }
+.nl-hero .nl-lbl { color: inherit; opacity: .85; }
+.nl-hero .nl-time { font-size: 44px; line-height: 1; font-weight: 700; letter-spacing: -.03em; margin: 12px 0 6px; }
+.nl-tag { display: inline-flex; border-radius: 99px; padding: 3px 10px; font-size: 13px; font-weight: 600; white-space: nowrap; background: color-mix(in srgb, var(--accent-text) 14%, transparent); }
+.nl-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; }
+.nl-avs { display: flex; }
+.nl-av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; flex: none;
+  background: var(--card); color: var(--text); border: 2px solid var(--card); }
+.nl-avs .nl-av { margin-left: -6px; border-color: var(--accent); }
+.nl-avs .nl-av:first-child { margin-left: 0; }
+:root[data-tone="calm"]:not([data-scheme="dark"]) .nl-hero { background: color-mix(in srgb, var(--accent) 9%, var(--card)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent); }
+:root[data-tone="calm"]:not([data-scheme="dark"]) .nl-hero .nl-lbl { color: var(--hint); opacity: 1; }
+:root[data-tone="calm"]:not([data-scheme="dark"]) .nl-hero .nl-tag { background: var(--accent); color: var(--accent-text); }
+:root[data-tone="calm"]:not([data-scheme="dark"]) .nl-hero .nl-avs .nl-av { border-color: color-mix(in srgb, var(--accent) 9%, var(--card)); }
+.nl-hero.tapcard:active { filter: brightness(.96); }
+.nl-sect { font-size: 13px; color: var(--hint); padding: 10px 0 0; }
+.nl-who { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.nl-who .nl-av { width: 32px; height: 32px; font-size: 12px; border: 0; background: color-mix(in srgb, var(--text) 7%, var(--card)); }
+.nl-who.me .nl-av { background: var(--accent); color: var(--accent-text); }
+.nl-who .grow { flex: 1; }
+.nl-who .num { color: var(--hint); }
+.nl-list { background: var(--card); border-radius: 18px; overflow: hidden; margin-bottom: 12px; }
+.nl-cell { display: flex; align-items: center; gap: 12px; padding: 11px 14px; min-height: 52px; width: 100%; text-align: left; border: 0; background: none; font: inherit; color: var(--text); cursor: pointer; }
+.nl-cell:active { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.nl-cell .nl-sq { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--soft); color: var(--link); }
+.nl-cell .nl-sq .nl-ic { width: 19px; height: 19px; }
+.nl-tx { flex: 1; display: grid; }
+.nl-tx b { font-weight: 500; }
+.nl-tx small { color: var(--hint); font-size: 13px; }
+.nl-chev { color: var(--hint); display: flex; }
+.nl-chev .nl-ic { width: 18px; height: 18px; opacity: .6; }
+.nl-note { display: flex; gap: 12px; align-items: center; }
+.nl-note .nl-sq { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--text) 6%, var(--card)); color: var(--hint); }
+.nl-note .nl-sq .nl-ic { width: 22px; height: 22px; }
+.nl-note b { display: block; font-weight: 600; }
+.nl-note small { color: var(--hint); font-size: 13px; }
