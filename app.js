@@ -509,7 +509,7 @@ function nlHero(d) {
     ${team.length ? `<div class="nl-meta"><span class="nl-avs">${team.slice(0, 4).map(t => `<span class="nl-av" title="${h(t)}">${h(initialsOf(t))}</span>`).join("")}</span>
       <span class="small">с тобой ещё ${team.length}</span></div>` : ""}</div>`;
 }
-const nlSvg = k => `<svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${k === "right" ? '<path d="m9 6 6 6-6 6"/>' : NL_TILE[k]}</svg>`;
+const nlSvg = k => `<svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${k === "right" ? '<path d="m9 6 6 6-6 6"/>' : k === "left" ? '<path d="m15 6-6 6 6 6"/>' : NL_TILE[k]}</svg>`;
 /** Новый вид: спокойная строка-пояснение с иконкой вместо большого эмодзи. */
 const nlNote = (ic, t, sub, attr = "") => `<div class="card nl-note ${attr ? "tapcard" : ""}" ${attr}><span class="nl-sq">${nlSvg(ic)}</span><div><b>${h(t)}</b><small>${h(sub)}</small></div></div>`;
 ACT.openStock = () => push(renderStock);
@@ -1010,6 +1010,7 @@ function wishesBlock() {
     ${w.how ? `<div class="muted small" style="margin-top:8px">${h(w.how)}</div>` : ""}</div>`;
 }
 function drawSchedule() {
+  if (newLook() && !wide()) return nlDrawSchedule();
   const d = S.schedData, title = `${MONTHS[d.month - 1]} ${d.year}`;
   let html = `<div class="monthnav"><button data-act="schMonth" data-d="-1" ${S.sched.offset <= -2 ? "disabled" : ""}>‹</button>
     <b>${title}</b><button data-act="schMonth" data-d="1" ${S.sched.offset >= 2 ? "disabled" : ""}>›</button></div>`;
@@ -1058,6 +1059,74 @@ function dayPanel(d, day, my) {
   }
   return html + `</div>`;
 }
+/**
+ * Новый вид, телефон (как в прототипе): «Мои смены» — список своих смен месяца;
+ * «Весь бар» — полоса недели и кто работает в выбранный день, по разделам.
+ */
+const NL_WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+const NL_WDL = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
+function nlDrawSchedule() {
+  const d = S.schedData, sc = S.sched, title = `${MONTHS[d.month - 1]} ${d.year}`;
+  let html = `<div class="nl-mnav"><button data-act="schMonth" data-d="-1" ${sc.offset <= -2 ? "disabled" : ""} aria-label="Прошлый месяц">${nlSvg("left")}</button>
+    <b>${title}</b><button data-act="schMonth" data-d="1" ${sc.offset >= 2 ? "disabled" : ""} aria-label="Следующий месяц">${nlSvg("right")}</button></div>`;
+  const wish = `<div id="wishBox">${S.me.can_wishes ? wishesBlock() : ""}</div>`;
+  if (!d.title) { view.innerHTML = html + nlNote("calendar", "Графика нет", `В таблице нет листа «${title}»`) + wish; return; }
+  const days = new Date(d.year, d.month, 0).getDate();
+  const todayD = dt(d.today), isCur = todayD.getFullYear() === d.year && todayD.getMonth() + 1 === d.month, tday = isCur ? todayD.getDate() : 0;
+  if (!sc.day || sc.day > days) sc.day = tday || 1;
+  if (!sc.mode) sc.mode = d.me ? "mine" : "all";
+  if (!d.me) sc.mode = "all";
+  const mine = {};
+  d.mine.forEach(x => { const k = dt(x.day).getDate(); (mine[k] = mine[k] || []).push(x); });
+  const wdOf = i => new Date(d.year, d.month - 1, i).getDay();
+  if (d.me) html += `<div class="seg nl-seg"><button data-act="schMode" data-m="mine" class="${sc.mode === "mine" ? "on" : ""}">Мои смены</button>
+    <button data-act="schMode" data-m="all" class="${sc.mode === "all" ? "on" : ""}">Весь бар</button></div>`;
+  else html += nlNote("calendar", "Тебя нет в графике", "Владелец ещё не связал тебя с графиком — ниже общий");
+
+  if (sc.mode === "mine") {
+    const timed = d.mine.filter(x => x.start), total = timed.reduce((a, x) => a + (x.hours || 0), 0);
+    html += `<div class="card nl-sum"><div class="nl-lbl"><span>Мои смены · ${MONTHS[d.month - 1].toLowerCase()}</span><span class="num nl-sumh">${hrs(total)} ч</span></div>
+      <div class="nl-sumrow"><span><b class="num">${timed.length}</b> ${plural(timed.length, "смена", "смены", "смен")}</span>
+      <span class="link" data-act="calendar">В календарь телефона ›</span></div></div>`;
+    const list = Object.keys(mine).map(Number).sort((a, b) => a - b);
+    if (!list.length) html += nlNote("sun", "Смен нет", "В этом месяце у тебя смен в графике нет");
+    else html += `<div class="nl-list">${list.map(i => mine[i].map(x => {
+      const time = x.start ? (x.noEnd ? `с ${x.start}` : `${x.start}–${x.end}`) : h(x.text);
+      const sub = [i === tday ? "сегодня" : NL_WDL[wdOf(i)], x.section, x.station ? `точка ${x.station}` : ""].filter(Boolean).map(h).join(" · ");
+      return `<button class="nl-cell ${tday && i < tday ? "past" : ""} ${i === tday ? "today" : ""}" data-act="schPick" data-i="${i}">
+        <span class="nl-sq nl-dnum num">${i}</span><span class="nl-tx"><b class="num">${time}</b><small>${sub}</small></span>
+        <span class="nl-chev">${x.hours ? `<span class="num">${hrs(x.hours)} ч</span>` : ""}${nlSvg("right")}</span></button>`; }).join("")).join("")}</div>`;
+  } else {
+    const lead = (wdOf(sc.day) + 6) % 7, mon = sc.day - lead;
+    const cells = [];
+    for (let k = 0; k < 7; k++) {
+      const i = mon + k, ok = i >= 1 && i <= days;
+      cells.push(ok ? `<button data-act="schPick" data-i="${i}" class="${i === sc.day ? "sel" : ""} ${mine[i] ? "mine" : ""} ${i === tday ? "today" : ""}">${NL_WD[wdOf(i)]}<b class="num">${i}</b></button>`
+        : `<span></span>`);
+    }
+    html += `<div class="card nl-weekc"><div class="nl-week"><button class="nav" data-act="schWeek" data-d="-7" ${mon <= 1 ? "disabled" : ""} aria-label="Прошлая неделя">${nlSvg("left")}</button>
+      <div class="nl-days">${cells.join("")}</div><button class="nav" data-act="schWeek" data-d="7" ${mon + 7 > days ? "disabled" : ""} aria-label="Следующая неделя">${nlSvg("right")}</button></div></div>`;
+    const iso = `${d.year}-${String(d.month).padStart(2, "0")}-${String(sc.day).padStart(2, "0")}`;
+    html += `<div class="nl-dayh"><b>${sc.day === tday ? "Сегодня" : h(human(iso))}</b>${d.me && !mine[sc.day] ? `<small>у тебя выходной</small>` : ""}</div>`;
+    const groups = {};
+    for (const p of d.people) {
+      const v = p.shifts[String(sc.day)];
+      if (v) (groups[p.section] = groups[p.section] || []).push([p.name === p.section ? "" : p.name, v, p.name === d.me]);
+    }
+    const keys = Object.keys(groups);
+    if (!keys.length) html += nlNote("calendar", "Никого нет в графике", "На этот день смен не стоит");
+    for (const sec of keys) html += `<div class="nl-sect2">${h(sec)}</div><div class="nl-list">${groups[sec].map(([name, v, me]) => name
+      ? `<div class="nl-cell nl-pers ${me ? "me" : ""}"><span class="nl-av">${h(initialsOf(name))}</span><span class="nl-tx"><b>${me ? "Ты" : h(name)}</b></span><span class="num nl-t">${h(v)}</span></div>`
+      : `<div class="nl-cell"><span class="nl-tx"><b>${h(v)}</b></span></div>`).join("")}</div>`;
+  }
+  view.innerHTML = html + wish;
+}
+ACT.schMode = ds => { S.sched.mode = ds.m; drawSchedule(); };
+ACT.schPick = ds => { S.sched.day = Number(ds.i); S.sched.mode = "all"; drawSchedule(); };
+ACT.schWeek = ds => {
+  const d = S.schedData, days = new Date(d.year, d.month, 0).getDate();
+  S.sched.day = Math.min(days, Math.max(1, S.sched.day + Number(ds.d))); drawSchedule();
+};
 ACT.schMonth = ds => { S.sched.offset += Number(ds.d); S.sched.day = null; renderSchedule(); };
 ACT.schDay = ds => { S.sched.day = Number(ds.i); drawSchedule(); $("#dayPanel").scrollIntoView({ behavior: "smooth", block: "nearest" }); };
 ACT.calendar = async (ds, el) => {

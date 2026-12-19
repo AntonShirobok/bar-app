@@ -895,3 +895,43 @@ div.fl-tx { cursor: default; }
 .nl-note .nl-sq .nl-ic { width: 22px; height: 22px; }
 .nl-note b { display: block; font-weight: 600; }
 .nl-note small { color: var(--hint); font-size: 13px; }
+/* график в новом виде (телефон) */
+.nl-mnav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.nl-mnav b { font-size: 17px; font-weight: 600; }
+.nl-mnav button { width: 38px; height: 38px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--card); color: var(--text); cursor: pointer; }
+.nl-mnav button .nl-ic { width: 20px; height: 20px; }
+.nl-mnav button:disabled { opacity: .3; }
+.nl-seg { margin-bottom: 12px; }
+.nl-sum .nl-sumh { color: var(--text); font-size: 17px; font-weight: 700; }
+.nl-sumrow { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; gap: 8px; }
+.nl-sumrow b { font-size: 22px; }
+.nl-sumrow .link { color: var(--link); font-weight: 600; font-size: 14px; cursor: pointer; }
+.nl-list .nl-cell + .nl-cell { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 8%, transparent); }
+.nl-cell .nl-dnum { font-size: 14px; font-weight: 700; }
+.nl-cell.today .nl-dnum { background: var(--accent); color: var(--accent-text); }
+.nl-cell.past { opacity: .55; }
+.nl-chev .num { font-size: 14px; margin-right: 4px; }
+.nl-chev { align-items: center; }
+.nl-weekc { padding: 8px 6px; }
+.nl-week { display: flex; align-items: center; gap: 4px; }
+.nl-week > .nav { width: 30px; height: 44px; border: 0; background: none; display: grid; place-items: center; color: var(--hint); flex: none; cursor: pointer; }
+.nl-week > .nav:disabled { opacity: .3; }
+.nl-days { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.nl-days button { display: grid; gap: 2px; justify-items: center; padding: 7px 0 10px; border: 0; background: none; border-radius: 12px; font: inherit; font-size: 12px; color: var(--hint); position: relative; cursor: pointer; }
+.nl-days button b { font-size: 17px; color: var(--text); font-weight: 600; }
+.nl-days button.mine::after { content: ""; position: absolute; bottom: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.nl-days button.sel { background: var(--accent); color: var(--accent-text); }
+.nl-days button.sel b { color: var(--accent-text); }
+.nl-days button.sel.mine::after { background: var(--accent-text); }
+.nl-days button.today:not(.sel) b { color: var(--link); }
+.nl-dayh { display: flex; align-items: baseline; gap: 8px; margin: 14px 4px 2px; }
+.nl-dayh b { font-size: 17px; }
+.nl-dayh small { color: var(--hint); font-size: 13px; }
+.nl-sect2 { font-size: 13px; color: var(--hint); padding: 10px 6px 6px; }
+.nl-pers { cursor: default; }
+.nl-pers .nl-av { width: 32px; height: 32px; font-size: 12px; border: 0; background: color-mix(in srgb, var(--text) 7%, var(--card)); }
+.nl-pers.me .nl-av { background: var(--accent); color: var(--accent-text); }
+.nl-pers .nl-t { color: var(--hint); font-size: 14px; }
+:root[data-look="new"] .nl-cell .nl-sq { width: 32px; height: 32px; border-radius: 9px; }
+:root[data-look="new"] .nl-cell .nl-sq.nl-dnum { font-size: 14px; }
+:root[data-look="new"] .nl-note .nl-sq { background: color-mix(in srgb, var(--text) 6%, var(--card)); color: var(--hint); }
