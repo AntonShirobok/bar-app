@@ -4823,6 +4823,8 @@ function drawBar(p) {
   S.bar = p;
   const fr = mod("friends"), me = p.me, bb = (fr && p.busbro) || { bros: [], incoming: [], outgoing: [] };
   let html = countersHtml(p) ? `<div class="card hero">${countersHtml(p)}</div>` : "";
+  // своя аватарка — в правом углу шапки, рядом с названием экрана
+  if (fr && p.busbro && $("#headAct")) $("#headAct").innerHTML = `<button class="headava" data-act="avaMenu" aria-label="Моя аватарка">${avaHtml({ name: (S.me && S.me.name) || "", ava: bb.my_ava }, "big")}</button>`;
   if (p.stale) {  // в телефоне только вчерашние отметки — ждём сегодняшние
     view.innerHTML = html + `<div class="card"><div class="loader"></div><div class="muted small" style="text-align:center">Загружаю сегодняшние отметки…</div></div>`;
     return;
@@ -4873,12 +4875,7 @@ function drawBar(p) {
 /** «Мои BusBro»: друзья по бару, уведомления о них и отправленные приглашения. */
 function busbroCard(bb) {
   const fn = h(cfg().friends_title), bn = h(cfg().bar_name);
-  let html = `<div class="card"><h2>Мои ${fn}${bb.bros.length ? " · " + bb.bros.length : ""}</h2>
-    <div class="item avarow">${avaHtml({ name: (S.me && S.me.name) || "", ava: bb.my_ava })}
-      <div class="grow"><div class="t">Моя аватарка</div><div class="s">Видят только твои ${fn}</div></div>
-      <input type="file" id="avaFile" accept="image/*" hidden>
-      <button class="btn sm ghost" data-act="avaPick">${bb.my_ava ? "Сменить" : "Загрузить"}</button>
-      ${bb.my_ava ? '<button class="btn sm ghost" data-act="avaDel">Убрать</button>' : ""}</div>`;
+  let html = `<div class="card"><h2>Мои ${fn}${bb.bros.length ? " · " + bb.bros.length : ""}</h2>`;
   if (!bb.bros.length && !bb.outgoing.length) {
     return html + `<div class="muted small">Пока никого. Нажми «＋ ${fn}» у человека в «Сейчас в баре». Когда кто-то из вас отмечается в ${bn} (не невидимкой), бот пишет второму. Ник и профиль Telegram никто не видит.</div></div>`;
   } else {
@@ -4920,17 +4917,31 @@ async function barAction(action, params, el, done) {
   try { const p = await api(action, params); LS.set("bar", p); haptic("medium"); drawBar(p); if (done) toast(done); }
   catch (e) { toast(e.message); if (el) el.disabled = false; }
 }
-ACT.avaPick = () => {
-  const f = $("#avaFile"); if (!f) return;
+/** Своя аватарка: нет — объяснить и загрузить; есть — сменить или убрать. Поле выбора файла живёт вне экрана:
+ *  экран перерисовывается раз в 30 секунд, а выбор фото на телефоне может идти дольше. */
+function avaFile() {
+  let f = $("#avaFile");
+  if (!f) { f = document.createElement("input"); f.type = "file"; f.accept = "image/*"; f.id = "avaFile"; f.hidden = true; document.body.appendChild(f); }
+  return f;
+}
+function avaPick() {
+  const f = avaFile();
   f.onchange = async () => {
     const file = f.files && f.files[0]; if (!file) return;
-    const btn = $("[data-act=avaPick]");
-    try { barAction("busbro_avatar", { img: await avaCompress(file) }, btn, "Аватарка сохранена"); }
+    try { barAction("busbro_avatar", { img: await avaCompress(file) }, null, "Аватарка сохранена"); }
     catch (e) { toast(e.message); }
   };
   f.value = ""; f.click();
+}
+// Меню — прямо на странице, а не всплывающее окно Telegram: выбор фото открывается только от прямого нажатия.
+ACT.avaMenu = () => {
+  const box = $("#avaMenu"); if (box) { box.remove(); return; }
+  const fn = h(cfg().friends_title), has = !!(S.bar && S.bar.busbro && S.bar.busbro.my_ava);
+  $("#headAct").insertAdjacentHTML("beforeend", `<div id="avaMenu" class="avamenu"><div class="small muted">Аватарку видят только твои ${fn}. Остальным — инициалы.</div>
+    <div class="btns"><button class="btn sm" data-act="avaPick">${has ? "Сменить" : "Загрузить"}</button>${has ? '<button class="btn sm danger" data-act="avaDel">Убрать</button>' : ""}</div></div>`);
 };
-ACT.avaDel = (ds, el) => barAction("busbro_avatar", { img: "" }, el, "Аватарка убрана");
+ACT.avaPick = () => { const m = $("#avaMenu"); if (m) m.remove(); avaPick(); };
+ACT.avaDel = (ds, el) => { const m = $("#avaMenu"); if (m) m.remove(); barAction("busbro_avatar", { img: "" }, null, "Аватарка убрана"); };
 ACT.checkin = (ds, el) => barAction("checkin", { anon: ds.anon === "1" }, el);
 ACT.broInvite = async (ds, el) => {
   if (await confirmBox(`Позвать ${ds.n} в ${cfg().friends_title}? Когда кто-то из вас отметится в ${cfg().bar_name}, бот напишет второму. Ник и профиль Telegram никто не увидит.`)) {
