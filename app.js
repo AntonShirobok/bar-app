@@ -959,6 +959,15 @@ async function renderHoursForm() {
     opts.push(`<option value="${iso}">${i === 0 ? "Сегодня, " : i === 1 ? "Вчера, " : ""}${human(iso)}</option>`);
   }
   const nx = S.dash && S.dash.next && S.dash.next.day === S.me.today ? S.dash.next : null;
+  if (newLook() && !wide()) {
+    view.innerHTML = `<div class="nl-sect2" style="padding-top:0">День</div><div class="card"><select class="f" id="hDay">${opts.join("")}</select></div>
+      <div class="nl-tcards"><div class="card"><small class="muted">Пришёл</small>${timeSel("hS", nx ? nx.start : "12:00")}</div>
+      <div class="card"><small class="muted">Ушёл</small>${timeSel("hE", nx ? nx.end : "00:00")}</div></div>
+      ${roles.length ? `<div class="nl-sect2">За что</div><div class="card"><select class="f" id="hR"><option value="">Основная роль</option>${roles.map(r => `<option>${h(r)}</option>`).join("")}</select></div>` : ""}
+      <div class="muted small" style="margin:0 6px 12px">Смена после полуночи считается за день, когда начиналась.</div>
+      <button class="btn" data-act="hoursSave">${nlSvg("check")} Записать</button>`;
+    return;
+  }
   view.innerHTML = `<div class="card">
     <label class="l">День</label><select class="f" id="hDay">${opts.join("")}</select>
     <div class="grid2"><div><label class="l">Пришёл</label>${timeSel("hS", nx ? nx.start : "12:00")}</div>
@@ -1191,6 +1200,13 @@ function drawTKList() {
     grp[1].push(r);
   }
   groups.sort((a, b) => (a[0] === "ПФ и допы") - (b[0] === "ПФ и допы"));
+  if (newLook() && !wide()) {
+    box.innerHTML = head + groups.map(([g, rs]) => `<div class="nl-sect2">${h(g)} · ${rs.length}</div><div class="nl-list">${rs.slice(0, 200).map(r =>
+      `<button class="nl-cell" data-act="recipe" data-id="${r.id}"><span class="nl-sq">${nlSvg(r.pf ? "flask" : "cocktail")}</span><span class="nl-tx"><b>${h(r.name)} ${badge(r)}</b>
+        <small>${h(r.ing.slice(0, 4).map(i => i.name).join(", "))}${r.ing.length > 4 ? "…" : ""}</small></span><span class="nl-chev">${nlSvg("right")}</span></button>`).join("")}</div>`).join("");
+    stkBind();
+    return;
+  }
   box.innerHTML = head + groups.map(([g, rs]) => `<div class="card"><h2>${h(g)} · ${rs.length}</h2><div class="list">${rs.slice(0, 200).map(r => `
     <div class="item tap chev" data-act="recipe" data-id="${r.id}"><div class="grow"><div class="t">${r.pf ? "🧪 " : ""}${h(r.name)} ${badge(r)}</div>
     <div class="s">${h(r.ing.slice(0, 4).map(i => i.name).join(", "))}${r.ing.length > 4 ? "…" : ""}</div></div></div>`).join("")}</div></div>`).join("");
@@ -1246,7 +1262,11 @@ function renderRecipe(id, calc) {
     : c.stock && !venue() ? `<div class="card soft"><div class="row between"><div><div class="muted small">Сток · ${h(c.stock.name)}</div>
       <div>Нужно сделать <b class="num">${fmt(c.stock.make)} ${h(c.stock.unit)}</b>${c.note ? ` <span class="muted small">— ${h(c.note)}</span>` : ""}</div></div>
       <button class="btn sm ghost" data-act="stockPick" data-n="${h(c.stock.name)}">Другая ТК</button></div></div>` : "";
-  html += `<div class="card"><div class="row between"><h3>${r.pf ? "🧪 " : ""}${h(r.name)}</h3>${badge(r)}</div>
+  const nlr = newLook() && !wide();
+  const rfact = (t, v) => v ? `<div><small>${t}</small><b class="num">${v}</b></div>` : "";
+  html += nlr ? `${badge(r) ? `<div class="nl-dtitle">${badge(r)}</div>` : ""}
+    <div class="nl-facts">${rfact("Выход", r.yield ? `${fmt(r.yield)} ${h(r.unit)}` : "")}${rfact("Пакетов", r.packets && !r.pf ? fmt(r.packets) : "")}${rfact("Порция", r.portion && !r.pf ? `${fmt(r.portion)} ${h(r.unit)}` : "")}</div><div class="nl-top">`
+    : `<div class="card"><div class="row between"><h3>${r.pf ? "🧪 " : ""}${h(r.name)}</h3>${badge(r)}</div>
     <div class="muted small">${[r.yield ? `выход ${fmt(r.yield)} ${h(r.unit)}` : "", r.packets && !r.pf ? `${fmt(r.packets)} пак.` : "", r.portion && !r.pf ? `порция ${fmt(r.portion)} ${h(r.unit)}` : ""].filter(Boolean).join(" · ")}</div>`;
   const ed = tkAdmFind(r.name);
   if (ed) html += `<button class="btn ghost sm" style="margin-top:8px" data-act="tkEdit" data-from="recipe" data-sheet="${h(ed.sh.name)}" data-row="${ed.rec.row}">✎ Править</button>`;
@@ -1265,9 +1285,11 @@ function renderRecipe(id, calc) {
     html += `<tr><td>${name}${venue() && i.brand ? ` <span class="muted small">${h(i.brand)}</span>` : ""}</td><td class="r num">${a !== null && a !== undefined ? `${fmt(a)} ${h(i.unit)}` : '<span class="muted">—</span>'}</td></tr>`;
   });
   html += `</table></div>`;
-  if (r.method) html += `<div class="card"><h2>Приготовление</h2><div class="method">${h(r.method.trim())}</div></div>`;
+  if (r.method) html += nlr ? `<div class="card"><h2>Приготовление</h2><ol class="nl-steps">${r.method.trim().split(/\n+/).map(x => x.trim().replace(/^\d+[.)]\s*/, "")).filter(Boolean).map(x => `<li>${h(x)}</li>`).join("")}</ol></div>`
+    : `<div class="card"><h2>Приготовление</h2><div class="method">${h(r.method.trim())}</div></div>`;
   const usedIn = S.tk.recipes.filter(x => x.ing.some(i => i.link === r.id));
-  if (usedIn.length) html += `<div class="card"><h2>Используется в</h2><div class="list">${usedIn.map(x => `<div class="item tap chev" data-act="recipe" data-id="${x.id}"><div class="t">${h(x.name)}</div></div>`).join("")}</div></div>`;
+  if (usedIn.length) html += nlr ? `<div class="nl-sect2">Используется в</div><div class="nl-list">${usedIn.map(x => `<button class="nl-cell" data-act="recipe" data-id="${x.id}"><span class="nl-sq">${nlSvg(x.pf ? "flask" : "cocktail")}</span><span class="nl-tx"><b>${h(x.name)}</b></span><span class="nl-chev">${nlSvg("right")}</span></button>`).join("")}</div>`
+    : `<div class="card"><h2>Используется в</h2><div class="list">${usedIn.map(x => `<div class="item tap chev" data-act="recipe" data-id="${x.id}"><div class="t">${h(x.name)}</div></div>`).join("")}</div></div>`;
   view.innerHTML = html;
   stkBind();
   const inp = $("#calcN");
@@ -1681,7 +1703,8 @@ function drawStock() {
   const entries = Object.entries(groups).sort((a, b) => (a[0] === "Заготовки" && venue && st.mode === "inv") - (b[0] === "Заготовки" && venue && st.mode === "inv"));  // заготовки — отдельной группой внизу
   if (st.mode === "inv") html += '<div class="muted small" style="margin:0 4px 8px">Впиши, сколько есть сейчас. Enter — к следующей позиции. Пусто — не считал.</div>';
   for (const [sec, list] of entries) {
-    html += `<div class="card"><h2>${h(sec)}</h2><div class="list">${list.map(i => stkRow(i, edit, st)).join("")}</div></div>`;
+    html += newLook() && !wide() ? `<div class="nl-sect2">${h(sec)} · ${list.length}</div><div class="nl-list nl-stk">${list.map(i => stkRow(i, edit, st)).join("")}</div>`
+      : `<div class="card"><h2>${h(sec)}</h2><div class="list">${list.map(i => stkRow(i, edit, st)).join("")}</div></div>`;
   }
   view.innerHTML = html;
   stkStat();
@@ -2482,6 +2505,26 @@ function renderDish(k) {
   if (!i) { view.innerHTML = empty("😕", "Блюдо пропало из меню"); return; }
   setHead(i.name, i.section);
   const row = (t, v) => v ? `<div class="stat"><span>${t}</span><span class="right">${h(v)}</span></div>` : "";
+  if (newLook() && !wide()) {
+    const outW = i.weight || (i.kbju && i.kbju.g ? i.kbju.g + " г" : ""), kc = i.calories || i.kbju ? kcalTotal(i) : "";
+    const fact = (t, v) => v ? `<div><small>${t}</small><b class="num">${h(v)}</b></div>` : "";
+    const facts = fact("Цена", i.price ? money(i.price) : "") + fact("Выход", outW) + fact("Ккал", kc) + fact("Время", i.time);
+    const via = Object.keys(i.allergens_via || {}).length ? '<p class="muted small" style="margin:6px 0 0">' + Object.entries(i.allergens_via).map(([c, n]) => h(S.menu.titles[c]) + ' — из «' + h(n.join('», «')) + '»').join('; ') + '</p>' : "";
+    const als = (i.allergens || []).length || (i.allergens_other || []).length;
+    view.innerHTML = `${i.photo ? `<img class="hero-photo" src="${h(photoSrc(i.photo, 1000))}" alt="${h(i.name)}">` : ""}
+      ${i.description ? `<div class="nl-ddesc">${h(i.description)}</div>` : ""}
+      ${facts ? `<div class="nl-facts">${facts}</div>` : ""}
+      ${als ? `<div class="nl-warn"><div class="h">${nlSvg("alert")}Содержит</div>${alTags(i)}${via}</div>`
+        : `<div class="nl-okbox">${nlSvg("check")}<b>Аллергенов из списка нет</b>${i.checked ? "" : '<span class="muted small"> · не проверено</span>'}</div>`}
+      <div class="card"><h2>Состав</h2><div>${i.composition ? linkify(i.composition, i.name) : "—"}</div>
+        ${i.sauce ? `<h2 style="margin-top:12px">Соус</h2><div>${linkify(i.sauce, i.name)}</div>` : ""}</div>
+      ${(i.details || []).length ? `<div class="card">${i.details.map(x => `<h2 style="margin-top:8px">${h(x.label)}</h2><div>${h(x.value)}</div>`).join("")}</div>` : ""}
+      ${i.kbju ? `<div class="card"><div class="stat"><span>Белки · жиры · углеводы</span><span class="right num">${g1(i.kbju.p)} · ${g1(i.kbju.f)} · ${g1(i.kbju.c)} г</span></div></div>` : ""}
+      ${i.allergens_text ? `<div class="card">${row("Аллергены / диета", i.allergens_text)}</div>` : ""}
+      ${i.notes && i.notes.length ? `<div class="card"><h2>Пояснения</h2>${i.notes.map(n => `<p class="small" style="margin:0 0 8px">${h(n)}</p>`).join("")}</div>` : ""}
+      ${venue() && i.tk_id && S.me.can_bar ? `<button class="btn" data-act="menuTk" data-id="${h(i.tk_id)}">${nlSvg("card")} Открыть тех. карту</button>` : ""}`;
+    return;
+  }
   view.innerHTML = `${i.photo ? `<img class="hero-photo" src="${h(photoSrc(i.photo, 1000))}" alt="${h(i.name)}">` : ""}
     <div class="card"><div class="row between" style="align-items:flex-start"><h3>${h(i.name)}</h3>${i.price ? `<b class="num" style="font-size:18px">${money(i.price)}</b>` : ""}</div>
       ${i.description ? `<div style="margin-top:6px">${h(i.description)}</div>` : ""}
@@ -2499,8 +2542,11 @@ function renderDish(k) {
 function renderMore() {
   setHead("Ещё");
   // плитки: значок, название, короткая подпись; группы — подписью сверху
-  const tile = (s, icon, t, sub) => `<button class="mtile" data-act="open" data-s="${s}"><span class="mtile-ic" aria-hidden="true">${icon}</span><b>${t}</b><small>${sub}</small></button>`;
-  const group = (title, tiles) => { tiles = tiles.filter(Boolean); return tiles.length ? `<div class="mgroup">${title}</div><div class="mtiles">${tiles.join("")}</div>` : ""; };
+  const nlm = newLook() && !wide();  // новый вид на телефоне: сгруппированные списки вместо плиток
+  const tile = (s, icon, t, sub) => nlm
+    ? `<button class="nl-cell" data-act="open" data-s="${s}"><span class="nl-sq">${nlSvg(NL_EMO[icon] || "info")}</span><span class="nl-tx"><b>${t}</b><small>${sub}</small></span><span class="nl-chev">${nlSvg("right")}</span></button>`
+    : `<button class="mtile" data-act="open" data-s="${s}"><span class="mtile-ic" aria-hidden="true">${icon}</span><b>${t}</b><small>${sub}</small></button>`;
+  const group = (title, tiles) => { tiles = tiles.filter(Boolean); return tiles.length ? (nlm ? `<div class="nl-sect2">${title}</div><div class="nl-list">${tiles.join("")}</div>` : `<div class="mgroup">${title}</div><div class="mtiles">${tiles.join("")}</div>`) : ""; };
   let html = "";
   if (S.me.can_bar) html += group("Бар", [
     mod("tk") && tile("tk", "🍸", "Тех. карты", "поиск, ПФ, батч"),
@@ -2597,6 +2643,13 @@ function drawWaiterMonth(m, off) {
     <div class="muted small" style="margin-top:6px">${hrs(m.hours)} ч × ${money(m.rate)}${m.personal ? " (личная ставка)" : ""} · смен ${m.shifts}</div></div>`;
   if (!m.linked) html += `<div class="card muted small">Владелец ещё не связал тебя с графиком.</div>`;
   if (!m.days.length) html += `<div class="card">${empty("🗓", "Смен в этом месяце нет")}</div>`;
+  else if (newLook() && !wide()) html += `<div class="nl-list">${m.days.map(d => {
+    const fut = d.date > today;
+    const time = d.off ? '<span class="tag">не работал</span>' : d.start ? `${h(d.start)}–${h(d.end)} · ${hrs(d.hours)} ч${d.edited ? ' <span class="tag">поправлено</span>' : ""}` : "—";
+    const tips = d.tips ? `<b class="num">${money(d.tips)}</b>` : fut ? "" : '<span class="muted small">чаевые?</span>';
+    return `<${fut ? "div" : "button"} class="nl-cell ${d.date === today ? "today" : ""} ${fut ? "past" : ""}" ${fut ? "" : `data-act="wDay" data-d="${d.date}"`}><span class="nl-sq nl-dnum">${dt(d.date).getDate()}</span>
+      <span class="nl-tx"><b>${h(human(d.date))}${d.date === today ? ' <span class="tag ok">сегодня</span>' : ""}</b><small>${time}</small></span><span class="nl-val">${tips}</span>${fut ? "" : `<span class="nl-chev">${nlSvg("right")}</span>`}</${fut ? "div" : "button"}>`;
+  }).join("")}</div>`;
   else html += `<div class="card" style="padding:0"><div class="list" style="margin:0">${m.days.map(d => {
     const fut = d.date > today;
     const time = d.off ? '<span class="tag">не работал</span>' : d.start ? `${h(d.start)}–${h(d.end)} · ${hrs(d.hours)} ч${d.edited ? ' <span class="tag">поправлено</span>' : ""}` : "—";
@@ -2678,6 +2731,7 @@ function renderMyHours() {
   fresh("myh" + off, "my_hours", { offset: off }, d => { if (S.myh === off) drawMyHours(d); });
 }
 function drawMyHours(d) {
+  if (newLook() && !wide()) return drawMyHoursNL(d);
   let html = `<div class="card"><div class="row between"><button class="btn sm ghost" data-act="myhM" data-d="-1">‹</button>
     <h2 style="margin:0">${h(d.title)}</h2>
     <button class="btn sm ghost" data-act="myhM" data-d="1" ${d.offset >= 0 ? "disabled" : ""}>›</button></div>
@@ -2690,17 +2744,42 @@ function drawMyHours(d) {
   html += `<div class="muted small" style="text-align:center">Откуда: ${h(d.source)}</div>`;
   view.innerHTML = html;
 }
+/** «Мои часы» в новом виде: цифры месяца, календарь-тепловая карта, смены списком. */
+function drawMyHoursNL(d) {
+  const t = dt(S.me.today), base = new Date(t.getFullYear(), t.getMonth() + (d.offset || 0), 1);
+  const y = base.getFullYear(), mo = base.getMonth(), n = new Date(y, mo + 1, 0).getDate(), first = (base.getDay() + 6) % 7;
+  const p2 = x => String(x).padStart(2, "0"), iso = day => `${y}-${p2(mo + 1)}-${p2(day)}`;
+  const by = {}; d.rows.forEach(r => { by[r.date] = r; });
+  const cells = [...Array(first).fill(0), ...Array.from({ length: n }, (_, i) => i + 1)].map(day => {
+    if (!day) return "<span></span>";
+    const r = by[iso(day)], fut = iso(day) > S.me.today;
+    return `<span class="nl-hc ${iso(day) === S.me.today ? "today" : ""} ${fut ? "fut" : ""}" ${r ? `style="background:color-mix(in srgb,var(--accent) ${Math.round(25 + Math.min(r.hours, 10) / 10 * 70)}%,var(--card2));color:var(--accent-text)"` : ""}><b class="num">${day}</b>${r ? `<small class="num">${hrs(r.hours)}</small>` : ""}</span>`;
+  }).join("");
+  const avg = d.rows.length ? hrs(Math.round(d.total / d.rows.length * 10) / 10) : "—";
+  let html = `<div class="monthnav"><button data-act="myhM" data-d="-1">‹</button><b>${h(d.title)}</b><button data-act="myhM" data-d="1" ${d.offset >= 0 ? "disabled" : ""}>›</button></div>
+    <div class="card"><div class="nl-facts" style="margin-top:0"><div><small>Часов</small><b class="num">${hrs(d.total)}</b></div><div><small>Смен</small><b class="num">${d.rows.length}</b></div><div><small>В среднем</small><b class="num">${avg} ч</b></div></div>
+      <div class="nl-hcal"><span>пн</span><span>вт</span><span>ср</span><span>чт</span><span>пт</span><span>сб</span><span>вс</span>${cells}</div></div>`;
+  if (!d.rows.length) html += `<div class="card">${empty("🕒", "В этом месяце смен пока нет")}</div>`;
+  else html += `<div class="nl-sect2">Смены</div><div class="nl-list">${d.rows.slice().reverse().map(r => `<div class="nl-cell ${r.date === S.me.today ? "today" : ""}"><span class="nl-sq nl-dnum">${dt(r.date).getDate()}</span>
+    <span class="nl-tx"><b>${h(human(r.date))}</b><small class="num">${h(r.start || "?")} – ${h(r.end || "?")}</small></span><span class="nl-val num">${hrs(r.hours)} ч</span></div>`).join("")}</div>`;
+  html += `<div class="muted small" style="text-align:center">Откуда: ${h(d.source)}</div>`;
+  view.innerHTML = html;
+}
 ACT.myhM = ds => { S.myh = Math.min(0, (S.myh || 0) + Number(ds.d)); renderMyHours(); };
 
 /** «Моё имя»: показывает имя в приложении и даёт его сменить (1–32 символа). Для всех, включая гостей. */
 function nameCard() {
   const nm = S.me.name || S.me.tg_name || "";
+  if (newLook() && !wide() && $("#view") && S.profileNL)  // новый вид: крупный кружок, имя, роль
+    return `<div class="card nl-pf" id="nameCard"><span class="nl-av xl">${h(initialsOf(nm))}</span><div class="nl-pn"><b>${h(nm || "—")}</b>${S.me.role ? `<span class="nl-tag">${h(S.me.role)}</span>` : ""}</div>
+      <div class="muted small">${h(cfg().bar_name || "")}</div><button class="btn sm ghost" data-act="nameEdit">${nlSvg("pencil")} Изменить имя</button></div>`;
   return `<div class="card" id="nameCard"><div class="row between"><div class="grow"><div class="muted small">Моё имя в приложении</div><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block">${h(nm || "—")}</b></div>
     <button class="btn sm ghost" data-act="nameEdit">Изменить</button></div></div>`;
 }
 ACT.nameEdit = () => {
   const box = $("#nameCard");
   if (!box) return;
+  box.classList.remove("nl-pf");
   box.innerHTML = `<div class="muted small" style="margin-bottom:6px">Так тебя видят в приложении (например, в «${h(cfg().checkin_title)}»). Ник в Telegram не меняется.</div>
     <div class="row"><input class="f" id="nameIn" maxlength="32" autocomplete="off" placeholder="Имя, до 32 символов" value="${h(S.me.name || S.me.tg_name || "")}">
     <button class="btn sm" data-act="nameSave">Сохранить</button><button class="btn sm ghost" data-act="nameCancel">Отмена</button></div>`;
@@ -2725,11 +2804,14 @@ ACT.nameSave = async (ds, el) => {
 
 function renderProfile() {
   setHead("Профиль");
-  view.innerHTML = nameCard() + `<div class="card">
+  S.profileNL = newLook() && !wide();
+  const nlc = (ic, t, v) => `<div class="nl-cell"><span class="nl-sq">${nlSvg(ic)}</span><span class="nl-tx"><b>${t}</b></span><span class="nl-val">${h(v)}</span></div>`;
+  view.innerHTML = nameCard() + (S.profileNL ? `<div class="nl-sect2">В таблицах заведения</div><div class="nl-list">${nlc("user", "Роль", S.me.role || "не назначена")}${nlc("calendar", "В графике", S.me.schedule_name || "—")}${nlc("wallet", "В таблице чаевых", S.me.tips_name || "—")}</div>
+    <div class="muted small" style="margin:-4px 6px 12px">Роль и имена назначает владелец. Если что-то не так — напиши ему.</div>` : `<div class="card">
     <div class="stat"><span>Роль</span><b>${h(S.me.role || "не назначена")}</b></div>
     <div class="stat"><span>В графике</span><span>${h(S.me.schedule_name || "—")}</span></div>
     <div class="stat"><span>В таблице чаевых</span><span>${h(S.me.tips_name || "—")}</span></div>
-    <div class="muted small" style="margin-top:10px">Роль и имена назначает владелец. Если что-то не так — напиши ему.</div></div>
+    <div class="muted small" style="margin-top:10px">Роль и имена назначает владелец. Если что-то не так — напиши ему.</div></div>`) + `
     ${WEB && feat().push ? '<div class="card" id="pushCard"><div class="loader"></div></div>' : ""}
     ${S.me.can_email ? '<div class="card" id="mailCard"><div class="loader"></div></div>' : ""}
     ${S.me.no_tg ? `<div class="card" id="tgCard"><h2>Telegram</h2><div class="muted small">Вы вошли без Telegram. Привяжите его — и приложение откроется и из бота; всё (роль, часы, права) останется у вас.</div>
@@ -4305,6 +4387,9 @@ function renderAdminList(cat) {
     const quick = u.status === "pending" ? `<div class="btns" style="gap:4px;flex:none"><button class="btn sm" data-act="aUser" data-id="${u.id}" data-ok="1">Пустить</button>
         <button class="btn sm danger" data-act="aUser" data-id="${u.id}" data-ok="0">✕</button></div>`
       : isVisitorRow(u) ? `<button class="btn sm" style="flex:none" data-act="aUser" data-id="${u.id}" data-ok="1">В ${guestShort()}</button>` : '<span class="chev"></span>';
+    if (newLook() && !wide()) return `<div class="nl-cell nl-pers" data-act="aEdit" data-id="${u.id}"><span class="nl-av">${h(initials(u.name))}</span>
+        <span class="nl-tx"><b>${h(u.name || "Без имени")} ${u.username ? `<span class="muted small">@${h(u.username)}</span>` : ""}</b><small>${userTag(u)} ${linked}</small></span>
+        ${quick.includes("chev") ? `<span class="nl-chev">${nlSvg("right")}</span>` : quick}</div>`;
     return `<div class="item tap" data-act="aEdit" data-id="${u.id}"><div class="ava">${h(initials(u.name))}</div>
         <div class="grow"><div class="t">${h(u.name || "Без имени")} ${u.username ? `<span class="muted small">@${h(u.username)}</span>` : ""}</div>
         <div class="s">${userTag(u)} ${linked}</div></div>${quick}</div>`;
@@ -4315,7 +4400,7 @@ function renderAdminList(cat) {
     const list = q ? all.filter(u => [u.name, u.username, "@" + (u.username || ""), u.schedule_name, u.tips_name, u.role, String(u.id)]
       .some(x => x && norm(x).includes(q))) : all;
     if (!list.length) { $("#aList").innerHTML = `<div class="card">${empty(q ? "🔍" : c.icon, q ? "Никого не нашёл" : "Здесь пока никого")}</div>`; return; }
-    if (!withSearch) { $("#aList").innerHTML = `<div class="card" style="padding:0"><div class="list" style="margin:0">${list.map(row).join("")}</div></div>`; return; }
+    if (!withSearch) { $("#aList").innerHTML = newLook() && !wide() ? `<div class="nl-list">${list.map(row).join("")}</div>` : `<div class="card" style="padding:0"><div class="list" style="margin:0">${list.map(row).join("")}</div></div>`; return; }
     // «Пользователи»: группы-раскрывашки; «В системе» и «Доступ закрыт» свёрнуты, при поиске раскрываются сами
     S.admOpen = S.admOpen || new Set(["pending", "visitor"]);
     const groupOf = u => u.status === "pending" ? "pending" : u.status === "approved" ? "in" : u.fired ? "fired" : u.status === "rejected" ? "closed" : "visitor";
@@ -4571,10 +4656,7 @@ ACT.invShare = async () => {
   const url = "https://t.me/share/url?url=" + encodeURIComponent(inv.link) + "&text=" + encodeURIComponent(text);
   if (tg && tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url);
 };
-function initials(name) {
-  const p = String(name || "?").trim().split(/\s+/);
-  return ((p[0] || "?")[0] + (p[1] ? p[1][0] : "")).toUpperCase();
-}
+function initials(name) { return initialsOf(name); }
 function renderAdminMoney() {
   setHead("Деньги");
   const a = S.adm;
@@ -5074,8 +5156,11 @@ function drawAdminUser(p) {
   const rl = u.role && !isGuestRoleName(u.role) ? u.role : (sg.role || u.role || "");
   const hint = (c, s) => !c && s ? ' <span class="tag warn">подсказка</span>' : "";
   const status = u.fired ? `уволен · последняя смена ${h(human(u.fired))}` : u.owner ? "владелец" : ({ approved: "есть доступ", pending: "ждёт разрешения", rejected: "доступ закрыт" }[u.status] || "гостевой вход, без доступа") + (u.no_tg ? " · без Telegram" : "");
-  view.innerHTML = `<div class="card row" style="gap:12px"><div class="ava big">${h(initials(u.name))}</div>
-    <div class="grow"><h3>${h(u.name || "Без имени")}</h3><div class="muted small">${u.username ? "@" + h(u.username) + " · " : ""}${status}</div></div></div>
+  const nlp = newLook() && !wide();
+  view.innerHTML = (nlp ? `<div class="card nl-pf"><span class="nl-av xl">${h(initials(u.name))}</span><div class="nl-pn"><b>${h(u.name || "Без имени")}</b>${u.role && !isGuestRoleName(u.role) ? `<span class="nl-tag">${h(u.role)}</span>` : ""}</div>
+    <div class="muted small">${u.username ? "@" + h(u.username) + " · " : ""}${status}</div></div>`
+    : `<div class="card row" style="gap:12px"><div class="ava big">${h(initials(u.name))}</div>
+    <div class="grow"><h3>${h(u.name || "Без имени")}</h3><div class="muted small">${u.username ? "@" + h(u.username) + " · " : ""}${status}</div></div></div>`) + `
     ${u.fired ? `<div class="card"><div class="muted small">Последняя роль: ${h(u.fired_role || u.role || "—")}. Ставка и имена в таблицах сохранены. «Вернуть» откроет доступ с этой ролью; в график человека добавьте сами («График → 👥 Люди»).</div>
       <div class="btns" style="margin-top:10px"><button class="btn" data-act="aUnfire" data-id="${u.id}">Вернуть</button>
       ${S.me.is_owner ? `<button class="btn danger" data-act="aUserDel" data-id="${u.id}">Удалить навсегда</button>` : ""}</div></div>` : ""}
