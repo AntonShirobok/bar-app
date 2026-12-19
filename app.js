@@ -25,6 +25,7 @@ const THEME_BG = { light: ["#f1f1f4", "#ffffff"], dark: ["#0e0e11", "#1a1a1f"] }
 function applyTheme(t, fromUser) {
   const root = document.documentElement;
   if (THEME_BG[t]) root.dataset.theme = t; else delete root.dataset.theme;
+  try { if (newLook()) { nlApply(); return; } } catch (e) { /* при запуске S ещё не объявлен */ }  // новый вид красит Telegram сам
   if (!tg || (!THEME_BG[t] && !fromUser)) return;  // «как в Telegram» при запуске — ничего не трогаем
   try {
     const [bg, card] = THEME_BG[t] || ["bg_color", "bg_color"];
@@ -265,6 +266,7 @@ const TABFN = {};  // вкладка → функция экрана (запол
 function go(tab) {
   S.tab = tab; S.stack = []; S.nav++;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  nlLens(tab);
   backBtn();
   window.scrollTo(0, 0);
   const fn = TABFN[tab] || (Object.assign(TABFN, { home: renderHome, schedule: renderSchedule, menu: renderMenu, more: renderMore, bar: renderBar, vinyl: renderVinyl, admin: renderAdmin }), TABFN[tab]);
@@ -510,7 +512,7 @@ function flowCard(f) {
     else if (x.task) sub = x.task === "me" ? "от управляющего · тебе" : `от управляющего · любой на смене${x.done_by ? ` · сделал(а) ${h(x.done_by)}` : ""}`;
     else if (x.auto === "hours") { sub = "отметь время — часы запишутся"; if (S.me.can_hours && mod("hours")) tap = `data-act="hoursForm"`; }
     else if (x.auto === "prep") { const n = (S.dash || {}).stock_to_make; sub = n ? `сделать ${n} ${plural(n, "заготовку", "заготовки", "заготовок")}` : "что сделать по стоку"; if (mod("stock")) tap = `data-act="openStock"`; }
-    else if (x.auto === "stock") { const n = (S.dash || {}).stock_to_order; sub = n ? `пересчитать · заказать ${n}` : "пересчитать остатки"; if (mod("stock")) tap = `data-act="openStock"`; }
+    else if (x.auto === "stock") { const n = (S.dash || {}).stock_to_order; sub = n ? `пересчитать · заказать ${n}` : "пересчитать остатки"; if (mod("stock")) tap = `data-act="${cntOn() ? "cntOpen" : "openStock"}"`; }
     else if (x.list && x.list.length) { sub = `чек-лист · ${listDone} из ${x.list.length}`; tap = `data-act="flOpen" data-id="${h(x.id)}"`; }
     else sub = "отметь, когда сделано";
     rows += `<div class="fl-row ${x.done ? "ok" : ""}"><span class="fl-t num">${h(x.t)}</span>
@@ -1555,6 +1557,7 @@ function drawStock() {
       ${edit ? '<button class="btn ghost" data-act="stockEdit">✎ Править список</button>' : ""}</div>` : ""}
     <div class="seg ${venue ? (edit ? "three" : "two") : "four"}">${segs}</div>
     ${edit ? '<div class="muted small" id="stkStat" style="margin:0 4px 8px;min-height:1.2em"></div>' : ""}`;
+  if (st.mode === "inv" && cntOn()) html += '<button class="btn sc-start" data-act="cntOpen">👆 Считать по одной — свайпом</button>';
   const nPrep = venue ? stkCnt("make") : 0;
   if (venue && st.mode !== "inv" && nPrep) html += `<div class="card soft"><div class="item tap chev" data-act="openPrep" style="padding:2px 0;border:0"><div class="grow"><div class="t">🧪 Заготовок сделать: ${nPrep}</div><div class="s">смотри в техкартах, на листе заготовок</div></div></div></div>`;
   let items;
@@ -1715,6 +1718,180 @@ function stkSyncTile() {
 }
 /** Уйти с экрана — не потерять недосохранённое. */
 addEventListener("pagehide", () => { const st = S.stk; if (st && st.q.size) stkFlush(); });
+
+// ---------- Пересчёт стока по одной (бета-раздел stockcount) ----------
+// Одна позиция на экран, свайп влево — следующая (значение сохраняется), вправо — назад.
+// Бутылка — позиция в л/мл с объёмом бутылки (фасовка в «Закупке»): закрытые кнопками, открытая — пальцем по силуэту.
+// Сохранение — тем же stkSet, что и список стока (пакетом через 600 мс).
+const cntOn = () => modOn("stockcount") && venue() && mod("stock") && !!(S.stock ? S.stock.editable_have : true);
+const CNT_U = { "л": 1, "мл": 0.001 };
+const cntK = u => CNT_U[String(u || "").toLowerCase().replace(/\.$/, "").trim()];
+/** Объём бутылки в единицах позиции (0 — не бутылка). */
+function cntVol(i) {
+  const p = i.pack ?? (i.buy && i.buy.pack), ku = cntK(i.unit), kp = cntK(i.pack_unit || (i.buy && i.buy.pack_unit) || i.unit);
+  if (!(p > 0) || !ku || !kp) return 0;
+  const l = p * kp;
+  return l >= 0.05 && l <= 3 ? l / ku : 0;
+}
+function cntRows() {  // порядок — как в списке «Инвентаризация»: по разделам, заготовки в конце
+  const g = {};
+  for (const i of (S.stock && S.stock.items) || []) { const k = i.link ? "Заготовки" : i.section; (g[k] = g[k] || []).push(i); }
+  return Object.entries(g).sort((a, b) => (a[0] === "Заготовки") - (b[0] === "Заготовки")).flatMap(([sec, l]) => l.map(i => ({ row: i.row, sec })));
+}
+function cntState() { return S.cnt || (S.cnt = { k: 0, done: {}, was: {}, cl: {}, lv: {}, rows: null }); }
+const cntR2 = v => String(Math.round(v * 100) / 100).replace(".", ",");
+const CNT_Y = l => 292 - l * 222;  // уровень 0…1 → y в силуэте (дно 292, горлышко 70)
+const CNT_TXT = l => l <= 0 ? "пустая" : l >= 1 ? "полная" : `${Math.round(l * 100)}%`;
+const CNT_PATH = "M50 8h20v14c0 6 2 10 4 18 3 12 22 26 26 44 2 8 2 14 2 22v176c0 6-4 10-10 10H28c-6 0-10-4-10-10V106c0-8 0-14 2-22 4-18 23-32 26-44 2-8 4-12 4-18z";
+function cntBottle(i) {  // [закрытых, уровень открытой] — из остатка, пока не трогали
+  const c = cntState(), v = cntVol(i), have = i.have || 0;
+  if (c.cl[i.row] === undefined) { const n = Math.floor(have / v + 1e-9); c.cl[i.row] = n; c.lv[i.row] = Math.min(1, Math.round((have - n * v) / v * 20) / 20); }
+  return [c.cl[i.row], c.lv[i.row]];
+}
+function cntSetBottle(i, cl, lv) {
+  const c = cntState(), v = cntVol(i);
+  c.cl[i.row] = Math.max(0, cl); c.lv[i.row] = Math.min(1, Math.max(0, lv)); c.done[i.row] = 1;
+  stkSet(i.row, Math.round((c.cl[i.row] + c.lv[i.row]) * v * 1000) / 1000);
+  cntLive(i);
+}
+ACT.cntOpen = () => { S.cnt = null; push(renderStockCount); };
+async function renderStockCount() {
+  setHead("Пересчёт", "по одной");
+  const nav = S.nav;
+  if (!S.stock) {
+    loading();
+    try { S.stock = await rd("stock", {}, { live: true, ok: stkIdle }); S.stockT = Date.now(); } catch (e) { if (nav === S.nav) fail(e); return; }
+    if (nav !== S.nav) return;
+  }
+  const c = cntState();
+  if (!c.rows) { c.rows = cntRows(); c.rows.forEach(r => { const i = stkItem(r.row); c.was[r.row] = i ? i.have : null; }); }
+  drawCount();
+}
+function drawCount(dir) {
+  const c = cntState(), n = c.rows.length, done = c.rows.filter(r => c.done[r.row]).length, cur = c.rows[c.k], i = cur && stkItem(cur.row);
+  $("#sub").textContent = `посчитано ${done} из ${n}`;
+  const dots = `<div class="sc-dots">${c.rows.map((r, j) => `<button data-act="cntGo" data-k="${j}" class="${j === c.k ? "now" : ""} ${c.done[r.row] ? "ok" : ""}" aria-label="${h((stkItem(r.row) || {}).name || "")}"></button>`).join("")}</div>`;
+  const stat = '<div class="muted small sc-stat" id="stkStat"></div>';
+  if (!n) { view.innerHTML = `<div class="card">${empty("📦", "В стоке пока нет позиций")}</div>`; return; }
+  if (!i) {  // итог
+    const skip = c.rows.filter(r => !c.done[r.row] && stkItem(r.row)), bc = stkCnt("buy");
+    view.innerHTML = `${dots}${stat}<div class="card sc-fin"><div class="sc-big">✅</div><b>Посчитано ${done} из ${n}</b>
+        <div class="muted small">${skip.length ? "Остатки сохранены. Пропущенные — ниже, можно вернуться" : "Всё посчитано, остатки сохранены"}</div></div>
+      <button class="btn sc-wide" data-act="cntBuy">🛒 Что заказать · ${bc}</button>
+      ${skip.length ? `<div class="card"><h2>Не посчитано · ${skip.length}</h2><div class="list">${skip.map(r => { const x = stkItem(r.row);
+        return `<div class="item tap chev" data-act="cntGo" data-k="${c.rows.indexOf(r)}"><div class="grow"><div class="t">${h(x.name)}</div><div class="s">в прошлый раз ${stkQty(c.was[r.row]) || "—"} ${h(x.unit)}</div></div></div>`; }).join("")}</div></div>`
+        : `<button class="btn ghost sc-wide" data-act="cntGo" data-k="0">Пройти ещё раз</button>`}`;
+    stkStat();
+    return;
+  }
+  view.innerHTML = `${dots}${stat}<div class="sc-deck" data-noswipe>${cntCard(i, cur.sec)}</div>
+    <div class="sc-nav"><button class="btn ghost" data-act="cntGo" data-k="${c.k - 1}" ${c.k ? "" : "disabled"} aria-label="Предыдущая">‹</button>
+      <button class="btn sc-wide" data-act="cntNext">${c.done[i.row] ? "Дальше" : "Верно, дальше"} ›</button></div>
+    <div class="muted small" style="text-align:center;margin-top:8px">${c.k + 1} из ${n} · ${h(cur.sec)}</div>`;
+  stkStat();
+  cntBind(i);
+  const cd = $("#scCard"); if (cd && dir) { cd.classList.add(dir > 0 ? "in-r" : "in-l"); setTimeout(() => cd.classList.remove("in-r", "in-l"), 260); }
+}
+function cntCard(i, sec) {
+  const c = cntState(), was = c.was[i.row], un = h(i.unit), vol = cntVol(i);
+  const top = `<div class="sc-top"><span class="muted small">${h(sec)}</span>${c.done[i.row] ? '<span class="sc-ok">✓ посчитано</span>' : ""}</div>
+    <div class="sc-name">${h(i.name)}</div>
+    <div class="muted small">${i.link ? "держать" : "нужно"} ${stkQty(i.need ?? 0) || 0} ${un}${was !== null && was !== undefined && was !== "" ? ` · в прошлый раз ${stkQty(was)} ${un}` : ""}</div>`;
+  if (vol) {
+    const [cl, lv] = cntBottle(i), y = CNT_Y(lv);
+    return `<div class="card sc-card" id="scCard">${top}
+      <div class="sc-btl"><div class="sc-bw" id="scB" role="slider" tabindex="0" aria-label="Уровень в открытой бутылке" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(lv * 100)}" aria-valuetext="${CNT_TXT(lv)}">
+          <svg viewBox="0 0 120 300" aria-hidden="true"><defs><clipPath id="scClip"><path d="${CNT_PATH}"/></clipPath></defs>
+            <path d="${CNT_PATH}" class="sc-glass"/><g clip-path="url(#scClip)"><rect class="sc-liq" x="0" y="${y}" width="120" height="${300 - y}"/>
+            <rect class="sc-surf" x="0" y="${y - 1.5}" width="120" height="3"/><rect x="26" y="96" width="7" height="186" rx="3.5" class="sc-shine"/></g>
+            <path d="${CNT_PATH}" class="sc-edge"/></svg>
+          <span class="sc-tag" id="scTag" style="top:${y / 3}%">${CNT_TXT(lv)}</span></div>
+        <div class="sc-side"><span class="muted small">открытая · ${cntR2(vol)} ${un}</span><b class="sc-v" id="scLv">≈ ${cntR2(lv * vol)} ${un}</b>
+          <span class="muted small" style="margin-top:10px">закрытых</span>
+          <div class="stepper"><button data-act="cntCl" data-d="-1" aria-label="Меньше закрытых">−</button><b class="sc-cl" id="scCl">${cl}</b><button data-act="cntCl" data-d="1" aria-label="Больше закрытых">+</button></div></div></div>
+      <div class="sc-q">${[[0, "пусто"], [.25, "¼"], [.5, "½"], [.75, "¾"], [1, "полная"]].map(([v, t]) => `<button data-act="cntLv" data-v="${v}" class="${Math.abs(lv - v) < .01 ? "on" : ""}" aria-label="${CNT_TXT(v)}">${t}</button>`).join("")}</div>
+      <div class="sc-tot"><span class="muted">всего</span><b id="scTot">${cntR2(i.have || 0)} ${un}</b></div>
+      <div class="muted small sc-hint">Пальцем по бутылке — уровень · свайп — следующая</div></div>`;
+  }
+  const st = stkStep(i.unit), u = String(i.unit || "").toLowerCase().replace(/\.$/, "").trim(), pk = i.pack ?? (i.buy && i.buy.pack);
+  const qs = u === "л" || u === "кг" ? [0.1, 0.5, 1] : [1, 6].concat(pk > 1 && pk !== 6 ? [pk] : []);
+  return `<div class="card sc-card" id="scCard">${top}
+    <div class="sc-num"><button class="sc-pm" data-act="cntStep" data-d="-${st}" aria-label="Меньше">−</button>
+      <label class="sc-in"><input id="scIn" inputmode="decimal" autocomplete="off" value="${stkQty(i.have)}" placeholder="0" aria-label="Сколько есть: ${h(i.name)}"><span>${un}</span></label>
+      <button class="sc-pm" data-act="cntStep" data-d="${st}" aria-label="Больше">+</button></div>
+    <div class="sc-q">${qs.map(q => `<button data-act="cntStep" data-d="${q}">+${stkQty(q)}${q === pk && pk > 1 ? " · уп." : ""}</button>`).join("")}<button data-act="cntZero">0</button></div>
+    <div class="muted small sc-hint">Нажми на число, чтобы вписать · свайп — следующая</div></div>`;
+}
+/** Обновить карточку без перерисовки: жест по бутылке не должен прерываться. */
+function cntLive(i) {
+  const c = cntState(), un = i.unit;
+  const ok = $("#scCard .sc-top"); if (ok && !ok.querySelector(".sc-ok")) ok.insertAdjacentHTML("beforeend", '<span class="sc-ok">✓ посчитано</span>');
+  $("#sub").textContent = `посчитано ${c.rows.filter(r => c.done[r.row]).length} из ${c.rows.length}`;
+  const d = view.querySelector(".sc-dots .now"); if (d) d.classList.add("ok");
+  const nb = view.querySelector('[data-act="cntNext"]'); if (nb) nb.textContent = "Дальше ›";
+  const b = $("#scB");
+  if (b) {
+    const [cl, lv] = cntBottle(i), y = CNT_Y(lv), vol = cntVol(i);
+    const liq = b.querySelector(".sc-liq"); liq.setAttribute("y", y); liq.setAttribute("height", 300 - y); b.querySelector(".sc-surf").setAttribute("y", y - 1.5);
+    const tag = $("#scTag"); tag.textContent = CNT_TXT(lv); tag.style.top = y / 3 + "%";
+    b.setAttribute("aria-valuenow", Math.round(lv * 100)); b.setAttribute("aria-valuetext", CNT_TXT(lv));
+    $("#scLv").textContent = `≈ ${cntR2(lv * vol)} ${un}`; $("#scCl").textContent = cl; $("#scTot").textContent = `${cntR2(i.have || 0)} ${un}`;
+    view.querySelectorAll('[data-act="cntLv"]').forEach(x => x.classList.toggle("on", Math.abs(lv - Number(x.dataset.v)) < .01));
+  }
+  const inp = $("#scIn"); if (inp && document.activeElement !== inp) inp.value = stkQty(i.have);
+}
+function cntGo(k, dir) { const c = cntState(); c.k = Math.max(0, Math.min(c.rows.length, k)); window.scrollTo(0, 0); drawCount(dir); }
+function cntNext() {
+  const c = cntState(), r = c.rows[c.k], i = r && stkItem(r.row);
+  if (i) { if (i.have === null || i.have === undefined || i.have === "") stkSet(i.row, 0); c.done[i.row] = 1; }
+  cntGo(c.k + 1, 1);
+}
+ACT.cntGo = ds => { const c = cntState(), k = Number(ds.k); cntGo(k, k > c.k ? 1 : -1); };
+ACT.cntNext = () => cntNext();
+ACT.cntBuy = () => { stkState().mode = "buy"; replaceTop(renderStock); };
+const cntCur = () => { const c = cntState(), r = c.rows[c.k]; return r && stkItem(r.row); };
+ACT.cntLv = ds => { const i = cntCur(); if (i) cntSetBottle(i, cntBottle(i)[0], Number(ds.v)); };
+ACT.cntCl = ds => { const i = cntCur(); if (!i) return; const [cl, lv] = cntBottle(i); cntSetBottle(i, cl + Number(ds.d), lv); };
+ACT.cntStep = ds => { const i = cntCur(); if (!i) return; cntState().done[i.row] = 1; stkSet(i.row, Math.max(0, Math.round(((i.have || 0) + Number(ds.d)) * 1000) / 1000)); cntLive(i); };
+ACT.cntZero = () => { const i = cntCur(); if (!i) return; cntState().done[i.row] = 1; stkSet(i.row, 0); cntLive(i); };
+function cntBind(i) {
+  const c = cntState(), card = $("#scCard"), b = $("#scB");
+  if (b) {
+    const setY = e => { const r = b.querySelector("svg").getBoundingClientRect(), y = (e.clientY - r.top) / r.height * 300;
+      cntSetBottle(i, cntBottle(i)[0], Math.round(Math.min(1, Math.max(0, (292 - y) / 222)) * 20) / 20); };
+    const vs = on => { try { if (tg && tg[on ? "enableVerticalSwipes" : "disableVerticalSwipes"]) tg[on ? "enableVerticalSwipes" : "disableVerticalSwipes"](); } catch (e) {} };  // ведём по бутылке вниз — Telegram не должен закрыть приложение
+    b.addEventListener("pointerdown", e => { e.stopPropagation(); vs(false); b.setPointerCapture(e.pointerId); b.classList.add("drag"); setY(e); });
+    b.addEventListener("pointermove", e => { if (b.hasPointerCapture(e.pointerId)) setY(e); });
+    b.addEventListener("pointerup", () => { b.classList.remove("drag"); vs(true); });
+    b.addEventListener("pointercancel", () => { b.classList.remove("drag"); vs(true); });
+    b.addEventListener("keydown", e => { const d = { ArrowUp: .05, ArrowRight: .05, ArrowDown: -.05, ArrowLeft: -.05 }[e.key]; if (d === undefined) return;
+      e.preventDefault(); const [cl, lv] = cntBottle(i); cntSetBottle(i, cl, Math.round((lv + d) * 20) / 20); });
+  }
+  const inp = $("#scIn");
+  if (inp) {
+    inp.addEventListener("focus", () => inp.select());
+    inp.addEventListener("change", () => { const v = stkParse(inp.value);
+      if (v === undefined) { toast("Впиши число, например 0,5"); inp.value = stkQty(i.have); return; }
+      c.done[i.row] = 1; stkSet(i.row, v); cntLive(i); });
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); cntNext(); } });
+  }
+  // свайп карточки: тянем по горизонтали, дальше 80 px — следующая / предыдущая
+  let x0 = null, y0 = 0, dx = 0, lock = null;
+  card.addEventListener("pointerdown", e => { if (e.target.closest("button,input,#scB")) return; x0 = e.clientX; y0 = e.clientY; dx = 0; lock = null; });
+  card.addEventListener("pointermove", e => {
+    if (x0 === null) return; dx = e.clientX - x0; const dy = e.clientY - y0;
+    if (!lock && Math.abs(dx) + Math.abs(dy) > 8) { lock = Math.abs(dx) > Math.abs(dy) ? "x" : "y"; if (lock === "x") card.setPointerCapture(e.pointerId); }
+    if (lock === "x") { card.style.transition = "none"; card.style.transform = `translateX(${dx}px) rotate(${dx / 30}deg)`; card.classList.toggle("go-n", dx < -80); card.classList.toggle("go-p", dx > 80); }
+  });
+  const end = () => {
+    if (x0 === null) return; x0 = null; card.style.transition = "";
+    if (lock === "x" && Math.abs(dx) > 80 && (dx < 0 || c.k > 0)) {
+      card.style.transform = `translateX(${dx < 0 ? -130 : 130}%) rotate(${dx < 0 ? -8 : 8}deg)`; card.style.opacity = "0";
+      setTimeout(() => dx < 0 ? cntNext() : cntGo(c.k - 1, -1), 170);
+    } else { card.style.transform = ""; card.classList.remove("go-n", "go-p"); }
+  };
+  card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
+}
 
 ACT.stockMade = ds => { const st = stkState(), row = Number(ds.row); st.made = st.made === row ? 0 : row; stkRedraw(); const f = $("#stkMadeIn"); if (f) { f.focus(); f.select(); } };
 ACT.stockMadeGo = async (ds, el) => {
@@ -6077,6 +6254,37 @@ ACT.webOutAll = async (ds, el) => {
 };
 
 // ---------- старт ----------
+// ---------- Новый вид (бета-раздел newlook) ----------
+// Нейтральные цвета, шрифт Onest, линейные иконки во вкладках, нижнее меню «жидкое стекло». Дизайн — прототип «Барной книги».
+// Акцент в светлой теме приглушённый (яркий оранжевый на белом режет глаз), в тёмной — яркий.
+const NL_IC = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  schedule: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  menu: '<path d="M7 3v8a2 2 0 0 0 4 0V3M9 13v8M17 21V3c-2.2 1.2-3.5 4-3.5 7.5V13H17"/>',
+  vinyl: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5"/>',
+  more: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  admin: '<path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
+  bar: '<path d="M7 3h10l-1.5 7a3.5 3.5 0 0 1-7 0zM12 13.5V21M8.5 21h7"/>',
+};
+const nlIc = k => `<svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${NL_IC[k] || NL_IC.more}</svg>`;
+const newLook = () => !!S.me && modOn("newlook");
+function nlApply() {
+  const r = document.documentElement;
+  if (!newLook()) { delete r.dataset.look; delete r.dataset.scheme; return; }
+  const dark = r.dataset.theme ? r.dataset.theme === "dark" : tg ? tg.colorScheme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  r.dataset.look = "new"; r.dataset.scheme = dark ? "dark" : "light";
+  if (!$("#nlFont")) document.head.insertAdjacentHTML("beforeend", '<link id="nlFont" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap">');
+  try { if (tg) { const bg = dark ? "#0f0f12" : "#f2f2f4"; if (tg.setHeaderColor) tg.setHeaderColor(bg); if (tg.setBackgroundColor) tg.setBackgroundColor(bg); if (tg.setBottomBarColor) tg.setBottomBarColor(dark ? "#1b1b20" : "#ffffff"); } }
+  catch (e) { /* старый Telegram */ }
+}
+if (tg && tg.onEvent) tg.onEvent("themeChanged", () => { if (newLook() && !document.documentElement.dataset.theme) nlApply(); });
+/** Линза под выбранной вкладкой (только в новом виде). */
+function nlLens(tab) {
+  const tb = $("#tabs"), lens = tb && tb.querySelector(".nl-lens"); if (!lens) return;
+  const bs = [...tb.querySelectorAll("button[data-tab]")], i = Math.max(0, bs.findIndex(b => b.dataset.tab === tab));
+  if (String(i) === lens.style.getPropertyValue("--i")) return;
+  lens.style.setProperty("--i", i); lens.classList.remove("jelly"); void lens.offsetWidth; lens.classList.add("jelly");
+}
 const TABS = {
   home: ["🏠", "Главная"], schedule: ["📅", "График"], menu: ["🍽", "Меню"], vinyl: ["🎵", "Винил"], more: ["☰", "Ещё"], admin: ["🔐", "Админ"], bar: ["🍻", "Грязнульки"],
 };
@@ -6095,7 +6303,10 @@ function guestTabs(list) {
   return list.filter(t => t === "bar" ? guestOn("g_bar") : t === "menu" ? mp.bar || mp.kitchen : t === "vinyl" ? guestOn("g_vinyl") : true);
 }
 function setTabs(list) {
-  $("#tabs").innerHTML = (WEB ? `<div class="brand">${h(cfg().bar_name || "Бар")}</div>` : "") + list.map(t => `<button data-tab="${t}"><span class="ic">${TABS[t][0]}</span><span>${h(t === "bar" ? cfg().checkin_title : TABS[t][1])}</span></button>`).join("");
+  nlApply();
+  const nl = newLook();
+  $("#tabs").innerHTML = (WEB ? `<div class="brand">${h(cfg().bar_name || "Бар")}</div>` : "") + (nl ? `<span class="nl-lens" style="--n:${list.length};--i:0" aria-hidden="true"></span>` : "")
+    + list.map(t => `<button data-tab="${t}"><span class="ic">${nl ? nlIc(t) : TABS[t][0]}</span><span>${h(t === "bar" ? cfg().checkin_title : TABS[t][1])}</span></button>`).join("");
   $("#tabs").style.display = "";
 }
 function startUI() {
