@@ -6359,11 +6359,64 @@ const NL_TILE = {
   ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
   tumbler: '<path d="M5 5h14l-1.5 14a2 2 0 0 1-2 1.8h-7a2 2 0 0 1-2-1.8z"/><path d="M5.6 11h12.8"/>',
   sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  cart: '<circle cx="9" cy="20" r="1.3"/><circle cx="18" cy="20" r="1.3"/><path d="M2.5 3.5h2.7l2.4 12h11.6l2-8.5H6.2"/>',
+  doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  receipt: '<path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  pencil: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+  eyeoff: '<path d="M3 3l18 18M10.6 5.6A9.7 9.7 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3 3.8M6.4 6.9C3.9 8.6 2.5 12 2.5 12s3.5 6.5 9.5 6.5a9 9 0 0 0 4.3-1.1M9.9 9.9a2.8 2.8 0 0 0 4.2 4.2"/>',
+  cup: '<path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 2.5v2.5M11 2.5v2.5M14 2.5v2.5"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>',
+  belloff: '<path d="M3 3l18 18M8.5 5.3A6 6 0 0 1 18 11v4M6 11v5l-1.5 2H17M10 21h4"/>',
+  palette: '<path d="M12 3a9 9 0 0 0 0 18c1.2 0 1.8-.8 1.8-1.8 0-1.3-1-1.6-1-2.7 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  chart: '<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3"/>',
+  music: '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  hand: '<path d="M7 11V6.5a1.5 1.5 0 0 1 3 0V11M10 10V4.5a1.5 1.5 0 0 1 3 0V10M13 10V5.5a1.5 1.5 0 0 1 3 0V12M16 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5.2-3L4.5 14a1.5 1.5 0 0 1 2.5-1.6L7 12.5"/>',
+  wine: '<path d="M8 3h8v5a4 4 0 0 1-8 0zM12 12v8M8.5 20h7M8 6.5h8"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
 };
 const NL_EMO = { "🔐": "shield", "🥜": "wheat", "🍻": "glass", "🚧": "alert", "🧭": "compass", "🎪": "star", "📥": "inbox", "🍽": "menu", "🍽️": "menu",
   "🗓": "calendar", "🗓️": "calendar", "📅": "calendar", "👥": "users", "📦": "box", "📋": "card", "🕒": "clock", "🙋": "user", "🎓": "cap", "🧪": "flask",
-  "💵": "wallet", "💰": "wallet", "🫙": "jar", "🍸": "cocktail", "💻": "laptop", "🧑‍🍳": "chef", "🚫": "ban", "🥃": "tumbler", "🛠": "sliders", "🛠️": "sliders", "⚙️": "gear", "⚙": "gear" };
+  "💵": "wallet", "💰": "wallet", "🫙": "jar", "🍸": "cocktail", "💻": "laptop", "🧑‍🍳": "chef", "🚫": "ban", "🥃": "tumbler", "🛠": "sliders", "🛠️": "sliders", "⚙️": "gear", "⚙": "gear",
+  "✓": "check", "✅": "check", "✔": "check", "✕": "x", "❌": "x", "✉️": "mail", "✉": "mail", "😕": "info", "🤷": "info", "🔍": "search", "🔎": "search",
+  "🛒": "cart", "📄": "doc", "📒": "card", "🧾": "receipt", "🔑": "key", "🌙": "moon", "☀️": "sun", "☀": "sun", "🌴": "sun", "✎": "pencil", "✏️": "pencil",
+  "🔒": "lock", "👁": "eye", "👁️": "eye", "🙈": "eyeoff", "☕": "cup", "🔔": "bell", "🔕": "belloff", "🎨": "palette", "🔄": "refresh", "🔁": "refresh",
+  "📍": "pin", "📊": "chart", "🎶": "music", "🎵": "music", "📻": "music", "📱": "phone", "🏠": "home", "👆": "hand", "🍷": "wine", "🍹": "cocktail",
+  "⚠️": "alert", "⚠": "alert", "🤝": "users", "⏱": "clock", "⏱️": "clock" };
+/** Эмодзи в начале строки списка, кнопки, заголовка и в пустом экране → иконка того же размера, что текст. */
+const NL_INLINE = ".empty .e, .item .t, .item .s, .btn, .card h2, .card h3, .mgroup, .tag, .chip, .s.link, .muted, .small";
+const NL_LEAD = /^\s*([\u2190-\u2BFF\u2300-\u23FF\u2700-\u27BF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDC00-\uDFFF])(\uFE0F|\u200D(\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDC00-\uDFFF]))*\s?/;
+function nlInline(root) {
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), hits = [];
+  for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+    const p = n.parentElement;
+    if (!p || p.closest("textarea, select, option, .nl-keep, [contenteditable]") || !p.closest(NL_INLINE)) continue;
+    if (n.previousSibling) continue;  // только самое начало элемента: эмодзи посреди фразы не трогаем
+    const m = n.nodeValue.match(NL_LEAD);
+    if (m && NL_EMO[m[0].trim()]) hits.push([n, m]);
+  }
+  hits.forEach(([n, m]) => {
+    const k = NL_EMO[m[0].trim()], big = n.parentElement.matches(".empty .e");
+    const svg = document.createElement("span");
+    svg.className = big ? "nl-big" : "nl-in";
+    svg.innerHTML = `<svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${NL_TILE[k]}</svg>`;
+    n.parentNode.insertBefore(svg, n);
+    n.nodeValue = n.nodeValue.slice(m[0].length);
+  });
+}
 function nlTiles(root) {
   if (!document.documentElement.dataset.look) return;
   root.querySelectorAll(".mtile-ic, .ticon, .qa-ic").forEach(el => {
@@ -6372,7 +6425,7 @@ function nlTiles(root) {
     if (k) { el.innerHTML = `<svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${NL_TILE[k]}</svg>`; el.classList.add("nl-sq"); }
   });
 }
-new MutationObserver(() => nlTiles(view)).observe(view, { childList: true, subtree: true });
+new MutationObserver(() => { if (!document.documentElement.dataset.look) return; nlTiles(view); nlInline(view); }).observe(view, { childList: true, subtree: true, characterData: true });
 const TABS = {
   home: ["🏠", "Главная"], schedule: ["📅", "График"], menu: ["🍽", "Меню"], vinyl: ["🎵", "Винил"], more: ["☰", "Ещё"], admin: ["🔐", "Админ"], bar: ["🍻", "Грязнульки"],
 };

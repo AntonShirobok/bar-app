@@ -842,3 +842,10 @@ div.fl-tx { cursor: default; }
 :root[data-look="new"] .qa-ic.nl-sq { width: 36px; height: 36px; border-radius: 11px; margin-bottom: 6px; }
 :root[data-look="new"] .ticon.nl-sq { margin-bottom: 2px; }
 :root[data-look="new"] .nl-sq .nl-ic { width: 22px; height: 22px; }
+/* эмодзи в строках, кнопках и пустых экранах → иконка */
+.nl-in { display: inline-flex; vertical-align: -0.2em; margin-right: .35em; }
+.nl-in .nl-ic { width: 1.15em; height: 1.15em; stroke-width: 2; }
+.btn .nl-in { vertical-align: -0.22em; }
+.nl-big { display: grid; place-items: center; width: 56px; height: 56px; margin: 0 auto 8px; border-radius: 18px; background: color-mix(in srgb, var(--hint) 12%, transparent); color: var(--hint); }
+.nl-big .nl-ic { width: 28px; height: 28px; }
+:root[data-look="new"] .empty .e:has(.nl-big) { font-size: 0; line-height: 0; display: block; }
