@@ -6333,6 +6333,46 @@ function nlLens(tab) {
   if (String(i) === lens.style.getPropertyValue("--i")) return;
   lens.style.setProperty("--i", i); lens.classList.remove("jelly"); void lens.offsetWidth; lens.classList.add("jelly");
 }
+/** Плитки в новом виде: линейная иконка вместо эмодзи (как в прототипе). Нет пары — эмодзи остаётся. */
+const NL_TILE = {
+  shield: '<path d="M12 3 4.5 6v5.5c0 4.5 3.2 8.3 7.5 9.5 4.3-1.2 7.5-5 7.5-9.5V6z"/>',
+  wheat: '<path d="M12 21V9M12 13c-3 0-5-2-5-5 3 0 5 2 5 5zM12 13c3 0 5-2 5-5-3 0-5 2-5 5zM12 9c-2.2 0-3.5-1.6-3.5-4 2.2 0 3.5 1.6 3.5 4zM12 9c2.2 0 3.5-1.6 3.5-4-2.2 0-3.5 1.6-3.5 4z"/>',
+  glass: '<path d="M6 3h12l-1.2 7.5a4.9 4.9 0 0 1-9.6 0zM12 15.5V21M8 21h8M6.6 7h10.8"/>',
+  alert: '<path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 17h.01"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+  inbox: '<path d="M3 13h5l1.5 3h5l1.5-3h5"/><path d="M5.5 5h13L21 13v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"/>',
+  menu: '<path d="M7 3v8a2 2 0 0 0 4 0V3M9 13v8M17 21V3c-2.2 1.2-3.5 4-3.5 7.5V13H17"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  card: '<rect x="5" y="3.5" width="14" height="17.5" rx="2"/><path d="M9 8.5h6M9 12.5h6M9 16.5h3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  cap: '<path d="M12 4 2 9l10 5 10-5z"/><path d="M6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/>',
+  flask: '<path d="M9 3h6M10 3v6l-5.4 9.4A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.4-2.6L14 9V3M7.5 15h9"/>',
+  wallet: '<path d="M19 7V5.5A1.5 1.5 0 0 0 17.5 4H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6"/><circle cx="16.5" cy="14" r="1.2"/>',
+  jar: '<path d="M8 3h8M7.5 6h9M8 6c-2 1.5-3 3.5-3 6v6a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3v-6c0-2.5-1-4.5-3-6"/><path d="M9.5 13.5c1.5-1 3.5-1 5 0"/>',
+  cocktail: '<path d="M4 4h16l-8 9zM12 13v8M8 21h8M15 4l3-2"/>',
+  laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
+  chef: '<path d="M7 14v6h10v-6M7 14a4 4 0 1 1 1.5-7.7 4 4 0 0 1 7 0A4 4 0 1 1 17 14z"/><path d="M7 17h10"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+  tumbler: '<path d="M5 5h14l-1.5 14a2 2 0 0 1-2 1.8h-7a2 2 0 0 1-2-1.8z"/><path d="M5.6 11h12.8"/>',
+  sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+};
+const NL_EMO = { "🔐": "shield", "🥜": "wheat", "🍻": "glass", "🚧": "alert", "🧭": "compass", "🎪": "star", "📥": "inbox", "🍽": "menu", "🍽️": "menu",
+  "🗓": "calendar", "🗓️": "calendar", "📅": "calendar", "👥": "users", "📦": "box", "📋": "card", "🕒": "clock", "🙋": "user", "🎓": "cap", "🧪": "flask",
+  "💵": "wallet", "💰": "wallet", "🫙": "jar", "🍸": "cocktail", "💻": "laptop", "🧑‍🍳": "chef", "🚫": "ban", "🥃": "tumbler", "🛠": "sliders", "🛠️": "sliders", "⚙️": "gear", "⚙": "gear" };
+function nlTiles(root) {
+  if (!document.documentElement.dataset.look) return;
+  root.querySelectorAll(".mtile-ic, .ticon, .qa-ic").forEach(el => {
+    if (el.firstElementChild) return;
+    const k = NL_EMO[el.textContent.trim()];
+    if (k) { el.innerHTML = `<svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${NL_TILE[k]}</svg>`; el.classList.add("nl-sq"); }
+  });
+}
+new MutationObserver(() => nlTiles(view)).observe(view, { childList: true, subtree: true });
 const TABS = {
   home: ["🏠", "Главная"], schedule: ["📅", "График"], menu: ["🍽", "Меню"], vinyl: ["🎵", "Винил"], more: ["☰", "Ещё"], admin: ["🔐", "Админ"], bar: ["🍻", "Грязнульки"],
 };

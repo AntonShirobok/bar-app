@@ -837,3 +837,8 @@ div.fl-tx { cursor: default; }
 .nl-own.on { background: var(--c); }
 .nl-own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 :root[data-look="new"]:not([data-web]) .savebar { bottom: calc(80px + env(safe-area-inset-bottom)); background: none; padding-bottom: 8px; }
+/* плитки в новом виде: иконка в цветном квадрате вместо эмодзи */
+:root[data-look="new"] .nl-sq { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--soft); color: var(--link); font-size: 0; }
+:root[data-look="new"] .qa-ic.nl-sq { width: 36px; height: 36px; border-radius: 11px; margin-bottom: 6px; }
+:root[data-look="new"] .ticon.nl-sq { margin-bottom: 2px; }
+:root[data-look="new"] .nl-sq .nl-ic { width: 22px; height: 22px; }
