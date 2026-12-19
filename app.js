@@ -4839,7 +4839,7 @@ function drawBar(p) {
       <div class="muted small" style="margin-top:6px">Невидимку видно только в общем числе гостей. Отметки сбрасываются к утру.</div></div>`;
   }
   if (bb.incoming.length) {
-    html += `<div class="card"><h2>Зовут в ${h(cfg().friends_title)}</h2><div class="list">${bb.incoming.map(x => `<div class="item"><div class="ava">${h(initials(x.name))}</div>
+    html += `<div class="card"><h2>Зовут в ${h(cfg().friends_title)}</h2><div class="list">${bb.incoming.map(x => `<div class="item">${avaHtml({ name: x.name })}
       <div class="grow t">${h(x.name)}</div>
       <button class="btn sm" data-act="broAnswer" data-h="${h(x.h)}" data-y="1">Принять</button>
       <button class="btn sm ghost" data-act="broAnswer" data-h="${h(x.h)}" data-y="0">Не сейчас</button></div>`).join("")}</div></div>`;
@@ -4862,7 +4862,7 @@ function drawBar(p) {
     html += `<div class="muted small" style="margin:-4px 0 8px">${hint}</div>`;
   }
   if (!p.here.length && !p.anon) html += `<div class="muted small">Пока никто не отметился</div>`;
-  else html += `<div class="list">${p.here.map(x => `<div class="item${x.me ? " meitem" : ""}"><div class="ava">${h(initials(x.name))}</div>
+  else html += `<div class="list">${p.here.map(x => `<div class="item${x.me ? " meitem" : ""}">${avaHtml(x)}
       <div class="grow"><div class="t ell">${h(x.name)}${x.me ? ' <span class="muted small">· это ты</span>' : ""}</div><div class="s num">с ${h(x.time)}</div></div>${broAction(x)}</div>`).join("")}
       ${p.anon ? `<div class="item muted">👻 и ещё ${p.anon} инкогнито</div>` : ""}</div>`;
   html += `</div>`;
@@ -4873,11 +4873,16 @@ function drawBar(p) {
 /** «Мои BusBro»: друзья по бару, уведомления о них и отправленные приглашения. */
 function busbroCard(bb) {
   const fn = h(cfg().friends_title), bn = h(cfg().bar_name);
-  let html = `<div class="card"><h2>Мои ${fn}${bb.bros.length ? " · " + bb.bros.length : ""}</h2>`;
+  let html = `<div class="card"><h2>Мои ${fn}${bb.bros.length ? " · " + bb.bros.length : ""}</h2>
+    <div class="item avarow">${avaHtml({ name: (S.me && S.me.name) || "", ava: bb.my_ava })}
+      <div class="grow"><div class="t">Моя аватарка</div><div class="s">Видят только твои ${fn}</div></div>
+      <input type="file" id="avaFile" accept="image/*" hidden>
+      <button class="btn sm ghost" data-act="avaPick">${bb.my_ava ? "Сменить" : "Загрузить"}</button>
+      ${bb.my_ava ? '<button class="btn sm ghost" data-act="avaDel">Убрать</button>' : ""}</div>`;
   if (!bb.bros.length && !bb.outgoing.length) {
     return html + `<div class="muted small">Пока никого. Нажми «＋ ${fn}» у человека в «Сейчас в баре». Когда кто-то из вас отмечается в ${bn} (не невидимкой), бот пишет второму. Ник и профиль Telegram никто не видит.</div></div>`;
   } else {
-    html += `<div class="list">${bb.bros.map(x => `<div class="item"><div class="ava">${h(initials(x.name))}</div>
+    html += `<div class="list">${bb.bros.map(x => `<div class="item">${avaHtml(x)}
       <div class="grow t">${h(x.name)}${x.mute ? ' <span class="tag">без уведомлений</span>' : ""}</div>
       <button class="btn sm ghost" data-act="broMute" data-h="${h(x.h)}" data-m="${x.mute ? 0 : 1}" aria-label="${x.mute ? "Включить уведомления" : "Выключить уведомления"}">${x.mute ? "🔕" : "🔔"}</button>
       <button class="btn sm ghost" data-act="broRemove" data-h="${h(x.h)}" data-n="${h(x.name)}" aria-label="Убрать из ${fn}">✕</button></div>`).join("")}
@@ -4888,11 +4893,44 @@ function busbroCard(bb) {
   html += `<div class="muted small" style="margin-top:8px">Бот пишет ${fn}, когда ты отмечаешься не невидимкой, — каждому не чаще раза за вечер. Ник и профиль Telegram никто не видит.</div></div>`;
   return html;
 }
+/** Кружок человека: аватарка (только data:image/), иначе инициалы. extra — доп. класс (big). */
+function avaHtml(x, extra) {
+  const a = x && typeof x.ava === "string" && x.ava.startsWith("data:image/") ? x.ava : "";
+  return `<div class="ava${extra ? " " + extra : ""}${a ? " has-img" : ""}">${a ? `<img src="${h(a)}" alt="">` : h(initials(x.name))}</div>`;
+}
+/** Сжать выбранную картинку: центр-квадрат 160×160, JPEG; если длинно — качество вниз до 0.5. */
+function avaCompress(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      URL.revokeObjectURL(url);
+      const side = Math.min(im.naturalWidth, im.naturalHeight), c = document.createElement("canvas");
+      c.width = c.height = 160;
+      c.getContext("2d").drawImage(im, (im.naturalWidth - side) / 2, (im.naturalHeight - side) / 2, side, side, 0, 0, 160, 160);
+      let q = 0.8, out = c.toDataURL("image/jpeg", q);
+      while (out.length > 40000 && q > 0.5) { q = Math.round((q - 0.1) * 10) / 10; out = c.toDataURL("image/jpeg", q); }
+      out.length > 40000 ? reject(new Error("Картинка слишком сложная — выбери другую")) : resolve(out);
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Не получилось открыть картинку")); };
+    im.src = url;
+  });
+}
 async function barAction(action, params, el, done) {
   if (el) el.disabled = true;
   try { const p = await api(action, params); LS.set("bar", p); haptic("medium"); drawBar(p); if (done) toast(done); }
   catch (e) { toast(e.message); if (el) el.disabled = false; }
 }
+ACT.avaPick = () => {
+  const f = $("#avaFile"); if (!f) return;
+  f.onchange = async () => {
+    const file = f.files && f.files[0]; if (!file) return;
+    const btn = $("[data-act=avaPick]");
+    try { barAction("busbro_avatar", { img: await avaCompress(file) }, btn, "Аватарка сохранена"); }
+    catch (e) { toast(e.message); }
+  };
+  f.value = ""; f.click();
+};
+ACT.avaDel = (ds, el) => barAction("busbro_avatar", { img: "" }, el, "Аватарка убрана");
 ACT.checkin = (ds, el) => barAction("checkin", { anon: ds.anon === "1" }, el);
 ACT.broInvite = async (ds, el) => {
   if (await confirmBox(`Позвать ${ds.n} в ${cfg().friends_title}? Когда кто-то из вас отметится в ${cfg().bar_name}, бот напишет второму. Ник и профиль Telegram никто не увидит.`)) {
