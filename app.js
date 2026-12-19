@@ -2318,6 +2318,7 @@ function drawMenuScreen() {
     view.innerHTML = html + `<div class="card">${empty("🍽", h(m.kitchen.error))}</div>`;
     return;
   }
+  if (newLook()) return nlMenuScreen(html);
   html += `<input class="search" id="mq" placeholder="Поиск по названию или составу" value="${h(S.menuQ || "")}">`;
   html += `<div class="muted small" style="margin:0 4px 6px">Показать <b>без</b>:</div><div class="chips">${Object.keys(m.titles).map(c =>
     `<button class="chip ${S.alFilter.has(c) ? "on" : ""}" data-act="menuAl" data-c="${c}">${h(m.titles[c])}</button>`).join("")}</div><div id="menuList"></div>`;
@@ -2353,6 +2354,7 @@ function alTags(i) {
 }
 /** Меню по разделам, разделы свёрнуты: нажал на раздел — открылся. При поиске и фильтре открыты все, где что-то нашлось. */
 function drawMenu() {
+  if (newLook() && $("#nlMenu")) return nlDrawMenu();
   const items = menuItems(), box = $("#menuList"), kitchen = S.menuMode === "kitchen", m = S.menu;
   if (!items.length) { box.innerHTML = `<div class="card">${empty("🔍", "Ничего не подходит")}</div>`; return; }
   const groups = {};
@@ -2389,6 +2391,78 @@ function menuRow(i, kitchen, anyPhoto) {
       ${venue() && i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:6px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
     </div></div>`;
 }
+/**
+ * Меню в новом виде (как в прототипе): поиск с кнопкой «Аллергены», разделы чипами для перехода,
+ * все разделы открыты списком с заголовком; у позиции — название, цена, объём, состав, аллергены.
+ */
+const NL_SEARCH = '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>';
+function nlMenuScreen(top) {
+  const m = S.menu, n = S.alFilter.size;
+  view.innerHTML = top + `<div class="nl-stick" id="nlMenu">
+    <div class="nl-srow"><label class="nl-search"><svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${NL_SEARCH}</svg>
+      <input id="mq" type="search" placeholder="Название или состав" value="${h(S.menuQ || "")}" autocomplete="off"></label>
+      <button class="nl-fbtn ${S.alOpen || n ? "on" : ""}" data-act="nlAlOpen" aria-expanded="${!!S.alOpen}">${nlSvg("wheat")}Аллергены${n ? `<span class="nl-badge">${n}</span>` : ""}</button></div>
+    <div id="nlAl"></div><div class="nl-chips" id="nlNav"></div></div><div id="menuList"></div>`;
+  $("#mq").addEventListener("input", e => { S.menuQ = e.target.value; nlDrawMenu(); });
+  nlDrawMenu();
+}
+function nlMenuGroups(items) {
+  const m = S.menu, kitchen = S.menuMode === "kitchen", groups = {};
+  items.forEach(i => (groups[i.section || "Меню"] = groups[i.section || "Меню"] || []).push(i));
+  let order = Object.entries(groups).sort((x, y) => (/соус/i.test(x[0]) ? 1 : 0) - (/соус/i.test(y[0]) ? 1 : 0));
+  const meta = {};
+  if (!kitchen && m.bar_sections) {
+    const idx = Object.fromEntries(m.bar_sections.map((x, n) => [x.name, n]));
+    m.bar_sections.forEach(x => (meta[x.name] = x));
+    order = order.sort((x, y) => (idx[x[0]] ?? 99) - (idx[y[0]] ?? 99));
+  }
+  return [order, meta];
+}
+function nlDrawMenu() {
+  const m = S.menu, kitchen = S.menuMode === "kitchen", items = menuItems(), n = S.alFilter.size;
+  const al = $("#nlAl");
+  al.innerHTML = S.alOpen ? `<div class="nl-alpanel"><div class="small muted" style="margin:0 2px 6px">Скрыть позиции, где есть:</div><div class="nl-wrap">${Object.keys(m.titles).map(c =>
+      `<button class="chip ${S.alFilter.has(c) ? "on" : ""}" data-act="menuAl" data-c="${c}">${h(m.titles[c])}</button>`).join("")}</div></div>`
+    : n ? `<div class="nl-chips">${[...S.alFilter].map(c => `<button class="chip on" data-act="menuAl" data-c="${c}">без: ${h(m.titles[c])} ✕</button>`).join("")}</div>` : "";
+  const fb = view.querySelector(".nl-fbtn");
+  if (fb) { fb.classList.toggle("on", !!(S.alOpen || n)); fb.innerHTML = `${nlSvg("wheat")}Аллергены${n ? `<span class="nl-badge">${n}</span>` : ""}`; }
+  const box = $("#menuList"), nav = $("#nlNav");
+  if (!items.length) {
+    nav.innerHTML = "";
+    box.innerHTML = `${nlNote("search", "Ничего не нашлось", n ? "Попробуй убрать часть фильтров" : "Проверь, как написано название")}
+      <button class="btn ghost" style="width:100%;margin-top:4px" data-act="nlMenuReset">Сбросить поиск и фильтры</button>`;
+    return;
+  }
+  const [order, meta] = nlMenuGroups(items);
+  nav.innerHTML = order.map(([g, list], k) => `<button class="chip" data-act="nlSec" data-i="${k}">${h(g)} <small>${list.length}</small></button>`).join("");
+  box.innerHTML = order.map(([g, list], k) => {
+    const x = meta[g] || {}, anyPhoto = list.some(i => i.photo);
+    const sub = [x.note, x.volume ? `цена за ${x.volume.replace(/(\d)\s*мл/, "$1 мл")}` : ""].filter(Boolean).join(" · ");
+    return `<section class="nl-msec" id="nlsec${k}"><div class="nl-msec-h"><h2>${h(g)}</h2>${sub ? `<span>${h(sub)}</span>` : ""}</div>
+      <div class="nl-list">${list.map(i => nlDish(i, kitchen, anyPhoto)).join("")}</div></section>`;
+  }).join("");
+}
+function nlDish(i, kitchen, anyPhoto) {
+  const m = S.menu, price = i.price ? money(i.price) : i.price_text ? h(i.price_text) + " ₽" : "";
+  const info = kitchen ? [h(i.weight || ""), kcalTotal(i)] : [i.volume ? h(i.volume.replace(/(\d)\s*мл/, "$1 мл")) : "", i.name_en && i.name_en !== i.name ? h(i.name_en) : ""];
+  const line = info.filter(Boolean).join(" · ");
+  const als = i.allergens.map(a => `<span class="nl-al">${h(m.titles[a])}</span>`).concat((i.allergens_other || []).map(a => `<span class="nl-al q">${h(a)}</span>`));
+  const tag = kitchen ? "button" : "div";
+  return `<${tag} class="nl-dish ${kitchen ? "tap" : ""}" ${kitchen ? `data-act="dish" data-k="${h(i.section + "|" + i.name)}"` : ""}>
+    ${i.photo ? `<img src="${h(photoSrc(i.photo, 240))}" alt="" width="72" height="72" decoding="async">` : kitchen && anyPhoto ? `<span class="nl-thumb">${nlSvg("menu")}</span>` : ""}
+    <span class="nl-dtx"><span class="nl-nm"><b>${h(i.name)}${i.new ? '<span class="nl-new">new</span>' : ""}</b>${price ? `<span class="num">${price}</span>` : ""}</span>
+      ${line ? `<span class="nl-meta">${line}</span>` : ""}${i.composition ? `<span class="nl-cmp">${h(i.composition)}</span>` : ""}
+      ${als.length ? `<span class="nl-als">${als.join("")}${i.checked ? "" : '<span class="nl-al q">не проверено</span>'}</span>` : ""}
+      ${venue() && i.tk_id && S.me.can_bar && !kitchen ? `<span class="link nl-tkl" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта ›</span>` : ""}</span></${tag}>`;
+}
+ACT.nlAlOpen = () => { S.alOpen = !S.alOpen; haptic(); nlDrawMenu(); };
+ACT.nlMenuReset = () => { S.menuQ = ""; S.alFilter.clear(); const q = $("#mq"); if (q) q.value = ""; nlDrawMenu(); };
+ACT.nlSec = ds => {
+  const el = $("#nlsec" + ds.i), st = $("#nlMenu");
+  if (!el) return;
+  const y = el.getBoundingClientRect().top + window.scrollY - (st ? st.offsetHeight : 0) - 8;
+  window.scrollTo({ top: y, behavior: "smooth" });
+};
 ACT.menuSec = ds => {
   S.menuOpen = S.menuOpen || new Set();
   if (S.menuOpen.has(ds.k)) S.menuOpen.delete(ds.k); else S.menuOpen.add(ds.k);
@@ -2401,7 +2475,7 @@ ACT.menuTk = async ds => {
   push(() => renderRecipe(ds.id));
 };
 ACT.menuMode = ds => { S.menuMode = ds.m; renderMenu(); };
-ACT.menuAl = (ds, el) => { S.alFilter.has(ds.c) ? S.alFilter.delete(ds.c) : S.alFilter.add(ds.c); el.classList.toggle("on"); drawMenu(); };
+ACT.menuAl = (ds, el) => { S.alFilter.has(ds.c) ? S.alFilter.delete(ds.c) : S.alFilter.add(ds.c); if (!newLook()) el.classList.toggle("on"); drawMenu(); };
 ACT.dish = ds => push(() => renderDish(ds.k));
 function renderDish(k) {
   const i = S.menu.kitchen.items.find(x => x.section + "|" + x.name === k);
@@ -6544,7 +6618,7 @@ const NL_EMO = { "🔐": "shield", "🥜": "wheat", "🍻": "glass", "🚧": "al
   "📍": "pin", "📊": "chart", "🎶": "music", "🎵": "music", "📻": "music", "📱": "phone", "🏠": "home", "👆": "hand", "🍷": "wine", "🍹": "cocktail",
   "⚠️": "alert", "⚠": "alert", "🤝": "users", "⏱": "clock", "⏱️": "clock" };
 /** Эмодзи в начале строки списка, кнопки, заголовка и в пустом экране → иконка того же размера, что текст. */
-const NL_INLINE = ".empty .e, .item .t, .item .s, .btn, .card h2, .card h3, .mgroup, .tag, .chip, .s.link, .muted, .small";
+const NL_INLINE = ".empty .e, .nl-msec-h h2, .item .t, .item .s, .btn, .card h2, .card h3, .mgroup, .tag, .chip, .s.link, .muted, .small";
 const NL_LEAD = /^\s*([\u2190-\u2BFF\u2300-\u23FF\u2700-\u27BF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDC00-\uDFFF])(\uFE0F|\u200D(\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDC00-\uDFFF]))*\s?/;
 function nlInline(root) {
   const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), hits = [];

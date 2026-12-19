@@ -953,3 +953,45 @@ div.fl-tx { cursor: default; }
 .nl-myday { display: grid; gap: 2px; border-left: 4px solid var(--accent); }
 .nl-myday b { font-size: 20px; }
 .nl-myday small { color: var(--hint); font-size: 13px; }
+/* меню в новом виде (как в прототипе) */
+.nl-stick { position: sticky; top: 0; z-index: 3; margin: 0 -12px; padding: 6px 12px 8px; display: grid; gap: 8px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.nl-srow { display: flex; gap: 8px; }
+.nl-search { flex: 1; display: flex; align-items: center; gap: 8px; background: var(--card); border-radius: 14px; padding: 0 12px; min-height: 44px; color: var(--hint); }
+.nl-search .nl-ic { width: 18px; height: 18px; flex: none; }
+.nl-search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: inherit; font-size: 16px; color: var(--text); min-height: 44px; padding: 0; margin: 0; box-shadow: none; }
+.nl-fbtn { height: 44px; padding: 0 12px; border: 0; border-radius: 14px; background: var(--card); color: var(--text); display: flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; font-weight: 500; position: relative; flex: none; cursor: pointer; }
+.nl-fbtn .nl-ic { width: 17px; height: 17px; }
+.nl-fbtn.on { background: var(--soft); color: var(--link); }
+.nl-badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; border-radius: 9px; padding: 0 5px; font-size: 11px; font-weight: 700; display: grid; place-items: center; background: var(--accent); color: var(--accent-text); }
+.nl-alpanel { background: var(--card); border-radius: 14px; padding: 10px 10px 12px; }
+.nl-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.nl-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; }
+.nl-chips::-webkit-scrollbar { display: none; }
+.nl-chips .chip, .nl-wrap .chip { flex: none; margin: 0; white-space: nowrap; }
+.nl-chips .chip small { opacity: .6; font-size: 12px; }
+.nl-msec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 14px 6px 8px; }
+.nl-msec-h h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.nl-msec-h span { color: var(--hint); font-size: 13px; text-align: right; }
+.nl-msec .nl-list { margin-bottom: 4px; }
+.nl-dish { display: flex; gap: 12px; padding: 12px 14px; width: 100%; text-align: left; border: 0; background: none; font: inherit; color: var(--text); }
+.nl-dish.tap { cursor: pointer; }
+.nl-dish.tap:active { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.nl-list .nl-dish + .nl-dish { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 8%, transparent); }
+.nl-dish img, .nl-thumb { width: 72px; height: 72px; border-radius: 14px; flex: none; object-fit: cover; }
+.nl-thumb { display: grid; place-items: center; background: var(--soft); color: var(--link); }
+.nl-dtx { flex: 1; min-width: 0; display: grid; gap: 3px; align-content: start; }
+.nl-nm { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.nl-nm b { font-weight: 600; font-size: 16px; }
+.nl-nm .num { font-weight: 600; white-space: nowrap; }
+.nl-new { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--accent); color: var(--accent-text); vertical-align: 2px; margin-left: 6px; }
+.nl-meta { color: var(--hint); font-size: 13px; }
+.nl-cmp { font-size: 14px; color: color-mix(in srgb, var(--text) 80%, var(--hint)); }
+.nl-dish.tap .nl-cmp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nl-als { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.nl-al { font-size: 12px; font-weight: 500; padding: 2px 7px; border-radius: 6px; background: color-mix(in srgb, var(--danger, #e5484d) 12%, transparent); color: var(--danger, #e5484d); }
+.nl-al.q { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--hint); }
+.nl-tkl { color: var(--link); font-weight: 600; font-size: 14px; margin-top: 4px; cursor: pointer; justify-self: start; }
+.nl-search { min-width: 0; }
+.nl-search input { width: 100%; }
+.nl-fbtn { white-space: nowrap; }
