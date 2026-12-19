@@ -763,7 +763,14 @@ function monthCard(r) {
     <b>${h(r.title)}</b><button data-act="moMonth" data-d="1" ${S.money.offset >= 0 ? "disabled" : ""}>›</button></div><div class="card">`;
   if (r.row && r.live) html += `<div class="muted small" style="margin-bottom:6px"><span class="tag warn">идёт месяц</span> по «ТабельБот»</div>`;
   if (r.row) {
-    const x = r.row;
+    const x = r.row, nl = newLook() && x.total !== null;
+    if (nl) {  // новый вид: сумма крупно сверху, под ней полоса «ставка / процент»
+      const sp = r.split, bp = sp && sp.pct ? sp.base_pct : 100;
+      html += `<div class="nl-lbl"><span>${r.live ? "Зарплата сейчас" : "Зарплата к выплате"}</span></div><div class="big num" style="margin:2px 0 10px">${money(x.total)}</div>
+        <div class="mbar"><i style="width:${bp}%;background:var(--c-base)"></i><i style="width:${100 - bp}%;background:var(--c-tips)"></i></div>
+        <div class="legend2 small muted" style="margin-bottom:10px"><span><span class="dot" style="background:var(--c-base)"></span>${sp && sp.oklad ? "оклад" : "ставка"} ${money(sp ? sp.base : x.total)}</span>
+        <span><span class="dot" style="background:var(--c-tips)"></span>процент ${money(sp ? sp.pct : 0)}</span></div>`;
+    }
     html += `<div class="stat"><span>Часы</span><b class="num">${hrs(x.hours)}</b></div>`;
     if (x.rate && x.rate >= 5000) html += `<div class="stat"><span>Оклад</span><span class="num">${money(x.rate)}</span></div>`;
     else if (x.rate) html += `<div class="stat"><span>По ставке <span class="muted small">${hrs(x.hours)} × ${money(x.rate)}</span></span><span class="num">${money(x.hours * x.rate)}</span></div>`;
@@ -771,8 +778,8 @@ function monthCard(r) {
     else if (r.live && !(x.rate >= 5000)) html += `<div class="stat"><span>Процент от продаж</span><span class="muted small">ещё не внесён</span></div>`;
     if (x.deduct) html += `<div class="stat"><span>Вычет</span><span class="num" style="color:var(--danger)">−${money(x.deduct)}</span></div>`;
     for (const e of r.extra) html += `<div class="stat small muted"><span>в т.ч. «${h(e.name)}»</span><span class="num">${hrs(e.hours)} ч${e.total ? " · " + money(e.total) : ""}</span></div>`;
-    if (x.total !== null) html += `<div class="total"><span>${r.live ? "Зарплата сейчас" : "Зарплата к выплате"}</span><span class="big num">${money(x.total)}</span></div>`;
-    if (r.split && r.split.pct) html += donut(r.split);
+    if (x.total !== null && !nl) html += `<div class="total"><span>${r.live ? "Зарплата сейчас" : "Зарплата к выплате"}</span><span class="big num">${money(x.total)}</span></div>`;
+    if (r.split && r.split.pct && !nl) html += donut(r.split);
     html += `<div class="muted small" style="margin-top:6px">Из листа «${h(r.tab)}»</div>`;
   } else {
     html += `<div class="stat"><span>Отработано пока</span><b class="num">${hrs(r.hours)} ч</b></div><div class="muted small">${h(r.source)}</div>`;
@@ -807,6 +814,11 @@ function weekCard(w) {
   if (me) html += `<div class="row between" style="margin:10px 0 4px"><div><div class="muted small">Тебе к выдаче</div><div class="big num">${h(me.pay || "—")}</div></div>
     <div class="right"><div class="muted small">Взял</div><div class="num" style="font-size:18px;font-weight:600">${h(me.took || "—")}</div></div></div>`;
   else if (w.tips_name) html += `<div class="muted small" style="margin:8px 0">Не нашёл «${h(w.tips_name)}» на листе «${h(w.tab)}».</div>`;
+  if (me && newLook()) {  // новый вид: часы по дням столбиками
+    const hh = me.hours.map(num0), max = Math.max(12, ...hh);
+    html += `<div class="wbars" style="margin:12px 0 4px">${w.days.map((x, i) => `<div class="${x.date === S.me.today ? "on" : ""}"><i class="${hh[i] ? "f" : ""}" style="height:${hh[i] ? Math.max(18, hh[i] / max * 100) : 14}%"></i>
+      <small>${WD[dt(x.date).getDay()].toLowerCase()}${hh[i] ? " " + hrs(hh[i]) : ""}</small></div>`).join("")}</div>`;
+  }
   html += `<table class="t" style="margin-top:6px"><tr><th>День</th><th class="r">Мои часы</th><th class="r">Бар</th><th class="r">Зал</th></tr>`;
   const today = S.me.today;
   w.days.forEach((d, i) => {
@@ -1020,8 +1032,10 @@ function wishesBlock() {
 }
 function drawSchedule() {
   if (newLook() && !wide()) return nlDrawSchedule();
+  const nlw = newLook() && wide();
+  if (nlw && S.sched.view !== "month" && S.schedData.title) return nlDrawWeek();
   const d = S.schedData, title = `${MONTHS[d.month - 1]} ${d.year}`;
-  let html = `<div class="monthnav"><button data-act="schMonth" data-d="-1" ${S.sched.offset <= -2 ? "disabled" : ""}>‹</button>
+  let html = (nlw ? nlViewSeg("month") : "") + `<div class="monthnav"><button data-act="schMonth" data-d="-1" ${S.sched.offset <= -2 ? "disabled" : ""}>‹</button>
     <b>${title}</b><button data-act="schMonth" data-d="1" ${S.sched.offset >= 2 ? "disabled" : ""}>›</button></div>`;
   if (!d.title) { view.innerHTML = html + `<div class="card">${empty("🗓", `В таблице графика нет листа «${title}»`)}</div><div id="wishBox">${S.me.can_wishes ? wishesBlock() : ""}</div>`; return; }
   const days = new Date(d.year, d.month, 0).getDate();
@@ -1136,6 +1150,62 @@ function nlDrawSchedule() {
   }
   view.innerHTML = html + wish;
 }
+/** Новый вид, компьютер: переключатель «Неделя / Месяц» над графиком. */
+const nlViewSeg = v => `<div class="seg nl-vseg"><button data-act="schView" data-v="week" class="${v === "week" ? "on" : ""}">Неделя</button><button data-act="schView" data-v="month" class="${v === "month" ? "on" : ""}">Месяц</button></div>`;
+const isoOf = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+const addDays = (iso, n) => { const x = dt(iso); x.setDate(x.getDate() + n); return isoOf(x); };
+const mondayOf = iso => addDays(iso, -((dt(iso).getDay() + 6) % 7));
+/** В каком месяце неделя: по четвергу (как в ISO). Сдвиг относительно загруженного месяца. */
+const nlWkDiff = (mon, d) => { const t = dt(addDays(mon, 3)); return (t.getFullYear() - d.year) * 12 + t.getMonth() + 1 - d.month; };
+function nlDrawWeek() {
+  const d = S.schedData, sc = S.sched, p2 = n => String(n).padStart(2, "0");
+  const todayD = dt(d.today), isCur = todayD.getFullYear() === d.year && todayD.getMonth() + 1 === d.month;
+  if (!sc.wk || nlWkDiff(sc.wk, d) !== 0) {
+    sc.wk = mondayOf(isCur ? d.today : `${d.year}-${p2(d.month)}-01`);
+    if (nlWkDiff(sc.wk, d) !== 0) sc.wk = addDays(sc.wk, 7);
+  }
+  const mon = sc.wk, dates = [...Array(7).keys()].map(i => addDays(mon, i)), a = dt(dates[0]), b = dt(dates[6]);
+  const title = a.getMonth() === b.getMonth() ? `${MONTHS[a.getMonth()]} · неделя ${a.getDate()}–${b.getDate()}`
+    : `${a.getDate()} ${MGEN[a.getMonth()].slice(0, 3)} – ${b.getDate()} ${MGEN[b.getMonth()].slice(0, 3)}`;
+  const prevDis = sc.offset + nlWkDiff(addDays(mon, -7), d) < -2, nextDis = sc.offset + nlWkDiff(addDays(mon, 7), d) > 2;
+  let html = `<div class="nl-wkh">${nlViewSeg("week")}<b>${h(title)}</b><span class="nl-wkn"><button data-act="wkNav" data-d="-1" ${prevDis ? "disabled" : ""} aria-label="Прошлая неделя">${nlSvg("left")}</button>
+    <button data-act="wkNav" data-d="1" ${nextDis ? "disabled" : ""} aria-label="Следующая неделя">${nlSvg("right")}</button></span></div>`;
+  const inMonth = iso => { const x = dt(iso); return x.getFullYear() === d.year && x.getMonth() + 1 === d.month; };
+  // «Мои смены» на этой неделе
+  if (d.me) {
+    const my = d.mine.filter(x => dates.includes(x.day)), timed = my.filter(x => x.start), tot = timed.reduce((s2, x) => s2 + (x.hours || 0), 0);
+    html += `<div class="card nl-mys"><span class="nl-lbl">Мои смены</span><div class="nl-mysl">${my.length ? my.map(x => `<span class="nl-mychip ${x.day === d.today ? "today" : ""}"><b>${NL_WD[dt(x.day).getDay()]} ${dt(x.day).getDate()}</b>
+      <small class="num">${x.start ? (x.noEnd ? `с ${h(x.start)}` : `${h(x.start)}–${h(x.end)}`) : h(x.text)}</small></span>`).join("") : '<span class="muted small">на этой неделе смен нет</span>'}</div>
+      <b class="num nl-mysh">${hrs(tot)} ч</b></div>`;
+  } else html += nlNote("calendar", "Тебя нет в графике", "Владелец ещё не связал тебя с графиком — ниже общий");
+  // таблица: строки — люди по разделам, столбцы — дни
+  const groups = {};
+  d.people.forEach(p => (groups[p.section] = groups[p.section] || []).push(p));
+  const shift = v => { const m = /^(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})$/.exec(v); return m ? `${h(m[1])}–<br>${h(m[2])}` : h(v); };
+  html += `<div class="nl-wkt"><table><thead><tr><th></th>${dates.map(iso => { const x = dt(iso), t = iso === d.today;
+    return `<th class="${t ? "tdy" : ""} ${inMonth(iso) ? "" : "out"}"><small>${t ? "сегодня" : NL_WD[x.getDay()]}</small><b class="num">${x.getDate()}</b></th>`; }).join("")}</tr></thead><tbody>`;
+  const keys = Object.keys(groups);
+  for (const sec of keys) {
+    html += `<tr class="sec"><td colspan="8">${h(sec)}</td></tr>`;
+    for (const p of groups[sec]) {
+      const me = p.name === d.me, nm = p.name === p.section ? p.section : p.name;
+      html += `<tr class="${me ? "me" : ""}"><th scope="row"><span class="nl-av">${h(initialsOf(nm))}</span><span>${me ? "Ты" : h(nm)}</span></th>${dates.map(iso => {
+        const v = inMonth(iso) ? p.shifts[String(dt(iso).getDate())] : "";
+        return `<td class="${iso === d.today ? "tdy" : ""}">${v ? `<span class="nl-sh">${shift(v)}</span>` : '<span class="nl-no">—</span>'}</td>`; }).join("")}</tr>`;
+    }
+  }
+  if (!keys.length) html += `<tr><td colspan="8" class="muted small" style="padding:16px">Никого нет в графике</td></tr>`;
+  html += `</tbody></table></div>`;
+  if (dates.some(iso => !inMonth(iso))) html += `<div class="muted small" style="margin:0 6px 12px">Дни соседнего месяца в этой таблице пустые — они в графике того месяца.</div>`;
+  view.innerHTML = html + `<div id="wishBox">${S.me.can_wishes ? wishesBlock() : ""}</div>`;
+}
+ACT.schView = ds => { S.sched.view = ds.v; drawSchedule(); };
+ACT.wkNav = ds => {
+  const sc = S.sched, d = S.schedData;
+  sc.wk = addDays(sc.wk, 7 * Number(ds.d));
+  const diff = nlWkDiff(sc.wk, d);
+  if (diff) { sc.offset += diff; sc.day = null; renderSchedule(); } else drawSchedule();
+};
 ACT.schMode = ds => { S.sched.mode = ds.m; drawSchedule(); };
 ACT.schPick = ds => { S.sched.day = Number(ds.i); S.sched.mode = "cal"; drawSchedule(); };
 ACT.schWeek = ds => {
@@ -6752,8 +6822,11 @@ function guestTabs(list) {
 function setTabs(list) {
   nlApply();
   const nl = newLook();
-  $("#tabs").innerHTML = (WEB ? `<div class="brand">${h(cfg().bar_name || "Бар")}</div>` : "") + (nl ? `<span class="nl-lens" style="--n:${list.length};--i:0" aria-hidden="true"></span>` : "")
-    + list.map(t => `<button data-tab="${t}"><span class="ic">${nl ? nlIc(t) : TABS[t][0]}</span><span>${h(t === "bar" ? cfg().checkin_title : TABS[t][1])}</span></button>`).join("");
+  const bn = cfg().bar_name || "Бар";
+  const brand = !WEB ? "" : nl ? `<div class="brand nl-brand"><span class="nl-bsq">${h(([...bn.replace(/[^\p{L}\p{N}]/gu, "")][0] || "Б").toUpperCase())}</span><b>${h(bn)}</b></div>` : `<div class="brand">${h(bn)}</div>`;
+  const meBox = WEB && nl && S.me ? `<div class="nl-meb"><span class="nl-av">${h(initialsOf(S.me.name || S.me.tg_name || ""))}</span><span><b>${h(S.me.name || S.me.tg_name || "")}</b><small>${h(S.me.is_owner ? "владелец" : S.me.role || "")}</small></span></div>` : "";
+  $("#tabs").innerHTML = brand + (nl ? `<span class="nl-lens" style="--n:${list.length};--i:0" aria-hidden="true"></span>` : "")
+    + list.map(t => `<button data-tab="${t}"><span class="ic">${nl ? nlIc(t) : TABS[t][0]}</span><span>${h(t === "bar" ? cfg().checkin_title : TABS[t][1])}</span></button>`).join("") + meBox;
   $("#tabs").style.display = "";
 }
 function startUI() {

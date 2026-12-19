@@ -1078,3 +1078,94 @@ div.fl-tx { cursor: default; }
 :root[data-look="new"] .card .total .big { color: var(--link); }
 .btn:has(> .nl-ic) { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .btn:has(> .nl-ic) .nl-ic { vertical-align: 0; }
+
+/* ===== деньги в новом виде (как в прототипе): крупная сумма, полоса «ставка / процент», плитки, столбики ===== */
+:root[data-look="new"] { --c-base: var(--accent); --c-tips: color-mix(in srgb, var(--accent) 38%, var(--card2)); }
+:root[data-look="new"] .card .big { font-size: 34px; line-height: 1.1; letter-spacing: -.025em; }
+:root[data-look="new"] .mbar { display: flex; gap: 3px; height: 8px; border-radius: 99px; overflow: hidden; background: none; margin-top: 2px; }
+:root[data-look="new"] .mbar i { border-radius: 99px; min-width: 0; }
+:root[data-look="new"] .legend2 { font-size: 13px; gap: 4px 16px; margin-top: 8px; }
+:root[data-look="new"] .legend2 > span { display: inline-flex; align-items: center; gap: 6px; }
+:root[data-look="new"] .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+:root[data-look="new"] .kpis { gap: 8px; margin-top: 14px; }
+:root[data-look="new"] .kpis div { background: var(--card2); border-radius: 12px; padding: 9px 11px; }
+:root[data-look="new"] .kpis small { font-size: 12px; color: var(--hint); }
+:root[data-look="new"] .kpis b { font-size: 17px; font-weight: 700; }
+:root[data-look="new"] .wbars { gap: 6px; }
+:root[data-look="new"] .wbars div { height: 96px; align-items: center; }
+:root[data-look="new"] .wbars i { width: min(100%, 26px); border-radius: 7px; background: var(--card2); min-height: 4px; }
+:root[data-look="new"] .wbars i.f { background: var(--accent); }
+:root[data-look="new"] .wbars div.on i { outline: 0; box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--accent); }
+:root[data-look="new"] .wbars small { font-size: 12px; }
+:root[data-look="new"] .wbars div.on small { color: var(--text); font-weight: 600; }
+:root[data-look="new"] .wdots i.on { background: var(--accent); }
+:root[data-look="new"] .monthnav { margin-bottom: 12px; }
+:root[data-look="new"] .monthnav button { background: var(--card); font-size: 20px; line-height: 1; }
+:root[data-look="new"] .stat { padding: 10px 0; border-top-color: var(--line); }
+:root[data-look="new"] .card .btn.sm.ghost { background: var(--card2); border-radius: 50%; width: 38px; min-height: 38px; padding: 0; }
+:root[data-look="new"] .wslide .num[style*="font-size:22px"] { font-size: 28px !important; letter-spacing: -.02em; }
+/* ===== компьютер, новый вид: боковое меню, шапка, график недели таблицей ===== */
+.nl-brand, .nl-meb { display: none; }
+@media (min-width: 760px) {
+  :root[data-look="new"][data-web] #tabs { background: var(--card); border-right: 1px solid var(--line); padding: 20px 12px 14px; }
+  :root[data-look="new"][data-web] .nl-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; font-size: 15px; letter-spacing: 0; }
+  :root[data-look="new"][data-web] .nl-bsq { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: var(--accent-text); display: grid; place-items: center; font-weight: 700; font-size: 16px; flex: none; }
+  :root[data-look="new"][data-web] .nl-brand b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root[data-look="new"][data-web] #tabs button { font-weight: 500; border-radius: 12px; gap: 12px; padding: 9px 12px; color: var(--text); }
+  :root[data-look="new"][data-web] #tabs button .ic { width: 22px; height: 22px; display: grid; place-items: center; opacity: 1; color: var(--hint); }
+  :root[data-look="new"][data-web] #tabs button .nl-ic { width: 21px; height: 21px; }
+  :root[data-look="new"][data-web] #tabs button:hover { background: var(--card2); }
+  :root[data-look="new"][data-web] #tabs button.on { background: var(--soft); color: var(--link); font-weight: 600; }
+  :root[data-look="new"][data-web] #tabs button.on .ic { color: var(--link); }
+  :root[data-look="new"][data-web] .nl-lens { display: none !important; }
+  :root[data-look="new"][data-web] .nl-meb { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--line); }
+  :root[data-look="new"][data-web] .nl-meb .nl-av { width: 34px; height: 34px; font-size: 12px; border: 0; background: color-mix(in srgb, var(--text) 8%, var(--card)); flex: none; }
+  :root[data-look="new"][data-web] .nl-meb > span:last-child { display: grid; line-height: 1.25; min-width: 0; }
+  :root[data-look="new"][data-web] .nl-meb b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root[data-look="new"][data-web] .nl-meb small { color: var(--hint); font-size: 12px; }
+  :root[data-look="new"][data-web] #top { padding: 32px 36px 14px; }
+  :root[data-look="new"][data-web] #top h1 { font-size: 34px; letter-spacing: -.025em; }
+  :root[data-look="new"][data-web] #sub { font-size: 15px; margin-top: 4px; }
+  :root[data-look="new"][data-web] #top, :root[data-look="new"][data-web] #view { max-width: 1100px; }
+  :root[data-look="new"][data-web] .card { border-radius: 18px; }
+  :root[data-look="new"][data-web] .nl-list { border-radius: 18px; }
+  :root[data-look="new"][data-web] .qa-grid { grid-template-columns: 1fr 1fr; gap: 12px; }
+  :root[data-look="new"][data-web] .nl-cell:hover { background: color-mix(in srgb, var(--accent) 6%, var(--card)); }
+}
+.nl-vseg { width: 240px; flex: none; margin: 0; }
+#view > .nl-vseg { margin-bottom: 12px; }
+.nl-wkh { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
+.nl-wkh > b { flex: 1; font-size: 17px; font-weight: 600; }
+.nl-wkn { display: flex; gap: 8px; }
+.nl-wkn button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--card); color: var(--text); display: grid; place-items: center; cursor: pointer; }
+.nl-wkn button:disabled { opacity: .3; cursor: default; }
+.nl-wkn button:not(:disabled):hover { background: var(--soft); }
+.nl-mys { display: flex; align-items: center; gap: 14px; padding: 12px 16px; flex-wrap: wrap; }
+.nl-mysl { flex: 1; display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.nl-mychip { display: grid; padding: 6px 12px; border-radius: 12px; background: var(--card2); line-height: 1.25; }
+.nl-mychip b { font-size: 14px; font-weight: 600; }
+.nl-mychip small { font-size: 12px; color: var(--hint); }
+.nl-mychip.today { background: var(--accent); color: var(--accent-text); }
+.nl-mychip.today small { color: inherit; opacity: .85; }
+.nl-mysh { font-size: 22px; letter-spacing: -.02em; }
+.nl-wkt { background: var(--card); border-radius: 18px; overflow-x: auto; margin-bottom: 14px; padding-bottom: 4px; }
+.nl-wkt table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 760px; }
+.nl-wkt thead th:first-child { width: 190px; }
+.nl-wkt thead th { padding: 12px 4px 10px; font-weight: 400; text-align: center; }
+.nl-wkt thead th small { display: block; font-size: 12px; color: var(--hint); }
+.nl-wkt thead th b { display: block; font-size: 19px; font-weight: 700; }
+.nl-wkt thead th.out b { color: var(--hint); font-weight: 500; }
+.nl-wkt th.tdy small { color: var(--link); }
+.nl-wkt th.tdy b { color: var(--link); }
+.nl-wkt .tdy { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.nl-wkt tbody tr:not(.sec) { border-top: 1px solid var(--line); }
+.nl-wkt tr.sec td { text-align: left; padding: 12px 14px 4px; font-size: 12px; font-weight: 600; color: var(--hint); }
+.nl-wkt tbody th { text-align: left; font-weight: 500; padding: 7px 14px; }
+.nl-wkt tbody th > * { vertical-align: middle; }
+.nl-wkt tbody th .nl-av { display: inline-grid; width: 30px; height: 30px; font-size: 11px; margin-right: 10px; border: 0; background: color-mix(in srgb, var(--text) 7%, var(--card)); }
+.nl-wkt tr.me th { font-weight: 700; }
+.nl-wkt tr.me th .nl-av { background: var(--accent); color: var(--accent-text); }
+.nl-wkt td { text-align: center; padding: 6px 4px; }
+.nl-sh { display: inline-block; font-size: 13px; line-height: 1.2; font-weight: 600; padding: 5px 8px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 12%, var(--card2)); color: color-mix(in srgb, var(--accent) 80%, var(--text)); font-variant-numeric: tabular-nums; }
+.nl-wkt tr.me .nl-sh { background: var(--accent); color: var(--accent-text); }
+.nl-no { color: var(--hint); opacity: .5; }
