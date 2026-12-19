@@ -267,6 +267,7 @@ function go(tab) {
   S.tab = tab; S.stack = []; S.nav++;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   nlLens(tab);
+  if (newLook()) nlPaint(cfg().accent);  // ушли из настроек, не сохранив цвет, — вернуть сохранённый
   backBtn();
   window.scrollTo(0, 0);
   const fn = TABFN[tab] || (Object.assign(TABFN, { home: renderHome, schedule: renderSchedule, menu: renderMenu, more: renderMore, bar: renderBar, vinyl: renderVinyl, admin: renderAdmin }), TABFN[tab]);
@@ -275,7 +276,7 @@ function go(tab) {
 }
 function push(fn) { S.stack.push(fn); S.nav++; backBtn(); window.scrollTo(0, 0); view.dataset.s = fn.name; fn(); }
 function replaceTop(fn) { S.stack[S.stack.length - 1] = fn; S.nav++; view.dataset.s = fn.name; fn(); }
-function back() { S.stack.pop(); S.nav++; backBtn(); const f = S.stack[S.stack.length - 1]; if (f) { view.dataset.s = f.name; f(); } else go(S.tab); }
+function back() { S.stack.pop(); S.nav++; backBtn(); if (newLook()) nlPaint(cfg().accent); const f = S.stack[S.stack.length - 1]; if (f) { view.dataset.s = f.name; f(); } else go(S.tab); }
 function backBtn() {
   const wb = document.getElementById("webBack");
   if (wb) wb.hidden = !S.stack.length;
@@ -2344,10 +2345,17 @@ function renderMore() {
     devItems().length && tile("dev", "🚧", "В разработке", devItems().map(d => d.title).join(", "))]);
   html += `
     <div class="card" style="margin-top:14px"><h2>Тема</h2><div class="seg theme">${[["auto", WEB ? "Как в системе" : "Как в Telegram"], ["light", "Светлая"], ["dark", "Тёмная"]]
-      .map(([k, t]) => `<button data-act="theme" data-t="${k}" class="${THEME === k ? "on" : ""}">${t}</button>`).join("")}</div></div>
+      .map(([k, t]) => `<button data-act="theme" data-t="${k}" class="${THEME === k ? "on" : ""}">${t}</button>`).join("")}</div>
+      ${newLook() ? `<div class="muted small" style="margin:10px 0 4px">Цвет в светлой теме</div><div class="seg theme">${[["calm", "Спокойный"], ["bright", "Яркий"]]
+        .map(([k, t]) => `<button data-act="tone" data-t="${k}" class="${NL_TONE === k ? "on" : ""}">${t}</button>`).join("")}</div>` : ""}</div>
     <div class="muted small" style="text-align:center;margin-top:14px">Данные из Google Таблиц обновляются раз в 10 минут<br>версия ${APP_VER}</div>`;
   view.innerHTML = html;
 }
+ACT.tone = ds => {
+  NL_TONE = ds.t;
+  try { localStorage.setItem("bar:tone", NL_TONE); } catch (e) {}
+  nlApply(); renderMore();
+};
 ACT.theme = ds => {
   THEME = ds.t;
   try { localStorage.setItem("bar:theme", THEME); } catch (e) {}
@@ -4526,6 +4534,9 @@ function drawAdminSettings() {
     if (i.kind === "area") return `<div>${lab}<textarea class="f" rows="3" data-st="${i.key}" placeholder="Пусто — стандартное">${h(v)}</textarea>${help}</div>`;
     if (i.kind === "tags") return `<div>${lab}<div class="chips wrap">${(v || []).map((t, n) => `<span class="chip on">${h(t)}<button class="chipx" data-act="stTagDel" data-k="${i.key}" data-n="${n}" aria-label="Убрать">✕</button></span>`).join("") || '<span class="muted small">пусто</span>'}</div>
       <div class="row"><input class="f" id="stAdd_${i.key}" placeholder="Добавить…" autocomplete="off" enterkeyhint="done"><button class="btn sm" data-act="stTagAdd" data-k="${i.key}">Добавить</button></div>${help}</div>`;
+    if (i.kind === "color") { const cur = String(v || "").toLowerCase(), own = cur && !NL_ACCS.some(x => x[0] === cur);
+      return `<div>${lab}<div class="nl-sws">${NL_ACCS.map(([c, t], n) => `<button class="nl-sw ${cur === c || (!cur && !n) ? "on" : ""}" style="--c:${c}" data-act="stColor" data-c="${c}" aria-label="${t}" title="${t}"></button>`).join("")}
+        <label class="nl-sw nl-own ${own ? "on" : ""}" style="--c:${own ? cur : "#888"}" title="Свой цвет"><input type="color" data-stc="${i.key}" value="${own ? cur : "#ff6a3d"}" aria-label="Свой цвет"></label></div>${help}</div>`; }
     if (i.kind === "pick") { const pick = new Set(v || []);
       return `<div>${lab}<div class="chips wrap">${stRoles().map(r => `<button class="chip ${pick.has(r) ? "on" : ""}" data-act="stPick" data-k="${i.key}" data-r="${h(r)}">${h(r)}</button>`).join("")}</div>${help}</div>`; }
     return "";
@@ -4562,6 +4573,7 @@ function drawAdminSettings() {
     if (inp.checked === m.on) delete S.st.draft[k]; else S.st.draft[k] = inp.checked;
     drawAdminSettings();
   }));
+  view.querySelectorAll("input[data-stc]").forEach(inp => inp.addEventListener("change", () => ACT.stColor({ c: inp.value })));
   view.querySelectorAll("input[id^=stAdd_]").forEach(inp => inp.addEventListener("keydown", e => { if (e.key === "Enter") ACT.stTagAdd({ k: inp.id.slice(6) }); }));
 }
 function stBar() {  // кнопка «Сохранить» без перерисовки — чтобы не терять фокус в поле
@@ -4597,13 +4609,20 @@ ACT.stPick = ds => {
   const it = S.st.d.groups.flatMap(g => g.items).find(i => i.key === ds.k), cur = stVal(ds.k, it) || [];
   stSetList(ds.k, cur.includes(ds.r) ? cur.filter(r => r !== ds.r) : stRoles().filter(r => r === ds.r || cur.includes(r)));
 };
+/** Цвет заведения: черновик и сразу видно на экране (до «Сохранить»). */
+ACT.stColor = ds => {
+  const it = S.st.d.groups.flatMap(g => g.items).find(i => i.key === "ACCENT_COLOR"), c = String(ds.c).toLowerCase();
+  if (c === String(it.value || "").toLowerCase() || (!it.value && c === NL_ACCS[0][0])) delete S.st.draft.ACCENT_COLOR; else S.st.draft.ACCENT_COLOR = c;
+  if (newLook()) nlPaint(c);
+  drawAdminSettings();
+};
 ACT.stSave = async (ds, el) => {
   if (!Object.keys(S.st.draft).length) return;
   el.disabled = true;
   try {
     const r = await api("admin_settings_save", { values: S.st.draft });
     S.st = { d: r, draft: {} }; rdPut("admin_settings", {}, r);
-    if (r.cfg && S.me) S.me.cfg = r.cfg;  // название и разделы меняются в приложении сразу
+    if (r.cfg && S.me) { S.me.cfg = r.cfg; nlApply(); }  // название, разделы и цвет меняются в приложении сразу
     toast(r.made && r.made.length ? `Сохранено. Создано: ${r.made.join(", ")}` : "Сохранено");
     drawAdminSettings();
   } catch (e) { toast(e.message); el.disabled = false; }
@@ -6268,11 +6287,40 @@ const NL_IC = {
 };
 const nlIc = k => `<svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${NL_IC[k] || NL_IC.more}</svg>`;
 const newLook = () => !!S.me && modOn("newlook");
+/** Цвета заведения на выбор (как в прототипе); пусто в настройках — оранжевый. */
+const NL_ACCS = [["#ff6a3d", "Апельсин"], ["#a8234a", "Вино"], ["#17806a", "Бутылочное стекло"], ["#4c5bd4", "Индиго"], ["#e8b130", "Шампанское"], ["#3a3a40", "Графит"]];
+let NL_TONE = "calm";  // «Спокойный» / «Яркий» — свой у каждого, хранится на этом телефоне
+try { NL_TONE = localStorage.getItem("bar:tone") || "calm"; } catch (e) {}
+const nlRgb = hex => hex.replace("#", "").match(/../g).map(x => parseInt(x, 16) / 255);
+function nlLum(hex) { const c = nlRgb(hex).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; }
+/** Приглушить цвет: ограничить насыщенность и яркость (светлая тема) или поднять яркость (тёмная). */
+function nlCalm(hex, dark) {
+  let [r, g, b] = nlRgb(hex);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let hh = 0, l = (mx + mn) / 2, sat = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  if (d) hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  sat = Math.min(sat, dark ? .62 : .55); l = dark ? Math.min(Math.max(l, .55), .66) : Math.min(Math.max(l, .36), .5);
+  const C = (1 - Math.abs(2 * l - 1)) * sat, X = C * (1 - Math.abs((hh % 2 + 2) % 2 - 1)), m = l - C / 2;
+  const [a, bb, c] = hh < 1 ? [C, X, 0] : hh < 2 ? [X, C, 0] : hh < 3 ? [0, C, X] : hh < 4 ? [0, X, C] : hh < 5 ? [X, 0, C] : [C, 0, X];
+  return "#" + [a, bb, c].map(v => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("");
+}
+/** Акцент на экране: в светлой теме «спокойный» приглушает, в тёмной слишком тёмный цвет поднимаем, чтобы был виден. */
+function nlAccent(base, dark) {
+  const hex = /^#[0-9a-f]{6}$/i.test(base || "") ? base.toLowerCase() : "#ff6a3d";
+  return dark ? (nlLum(hex) < .12 ? nlCalm(hex, true) : hex) : NL_TONE === "bright" ? hex : nlCalm(hex, false);
+}
+function nlPaint(base) {
+  const r = document.documentElement, dark = r.dataset.scheme === "dark", acc = nlAccent(base, dark);
+  const ink = nlLum(acc) > .35 ? "#1a0d08" : "#ffffff";
+  r.style.setProperty("--accent", acc); r.style.setProperty("--accent-text", ink);
+  r.style.setProperty("--link", `color-mix(in srgb, ${acc} ${dark ? 88 : 82}%, var(--text))`);
+}
 function nlApply() {
   const r = document.documentElement;
-  if (!newLook()) { delete r.dataset.look; delete r.dataset.scheme; return; }
+  if (!newLook()) { delete r.dataset.look; delete r.dataset.scheme; ["--accent", "--accent-text", "--link"].forEach(k => r.style.removeProperty(k)); return; }
   const dark = r.dataset.theme ? r.dataset.theme === "dark" : tg ? tg.colorScheme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   r.dataset.look = "new"; r.dataset.scheme = dark ? "dark" : "light";
+  nlPaint(cfg().accent);
   if (!$("#nlFont")) document.head.insertAdjacentHTML("beforeend", '<link id="nlFont" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap">');
   try { if (tg) { const bg = dark ? "#0f0f12" : "#f2f2f4"; if (tg.setHeaderColor) tg.setHeaderColor(bg); if (tg.setBackgroundColor) tg.setBackgroundColor(bg); if (tg.setBottomBarColor) tg.setBottomBarColor(dark ? "#1b1b20" : "#ffffff"); } }
   catch (e) { /* старый Telegram */ }

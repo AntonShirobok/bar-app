@@ -828,3 +828,12 @@ div.fl-tx { cursor: default; }
 :root[data-look="new"] .sc-q button, :root[data-look="new"] .sc-pm, :root[data-look="new"] .sc-side .stepper button { background: color-mix(in srgb, var(--hint) 14%, transparent); color: var(--text); }
 :root[data-look="new"] .sc-side .stepper { border: 0; background: color-mix(in srgb, var(--hint) 14%, transparent); }
 :root[data-look="new"] .sc-q button.on { background: var(--text); color: var(--card); }
+/* цвет заведения в «Настройках бара» */
+.nl-sws { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 2px; }
+.nl-sw { width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0; background: var(--c); cursor: pointer; position: relative; flex: none;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
+.nl-sw.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--c); }
+.nl-own { background: conic-gradient(#ff6a3d, #e8b130, #17806a, #4c5bd4, #a8234a, #ff6a3d); overflow: hidden; }
+.nl-own.on { background: var(--c); }
+.nl-own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+:root[data-look="new"]:not([data-web]) .savebar { bottom: calc(80px + env(safe-area-inset-bottom)); background: none; padding-bottom: 8px; }
