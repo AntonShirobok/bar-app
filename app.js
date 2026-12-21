@@ -51,7 +51,7 @@ const S = { me: null, tab: "home", tk: null, stack: [], sched: { offset: 0, day:
  * Какой это бар — из ссылки: ?s=<id скрипта Google> (заведение на своём скрипте) или ?v=<заведение> (общий сервер
  * «Барная книга», адрес сервера — BAR_CONFIG.SERVER_URL или по умолчанию). Пусто — страница Bus (адрес скрипта из config.js).
  */
-const SERVER_URL = String((window.BAR_CONFIG || {}).SERVER_URL || "https://bar-macbook.tail1e6821.ts.net").replace(/\/+$/, "");
+const SERVER_URL = String((window.BAR_CONFIG || {}).SERVER_URL || "https://barflysalon.antis1607.workers.dev").replace(/\/+$/, "");
 const LINK = (() => {
   const okS = (x) => (/^AKfy[\w-]{20,200}$/.test(x || "") ? x : "");
   const okV = (x) => (/^[a-z0-9][a-z0-9-]{0,40}$/.test(x || "") ? x : "");
