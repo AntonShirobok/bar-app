@@ -48,21 +48,33 @@ const S = { me: null, tab: "home", tk: null, stack: [], sched: { offset: 0, day:
             money: { offset: 0, week: 0 }, tkf: { sheet: 0, q: "", pf: false }, stockAll: false, alFilter: new Set() };
 
 /**
- * id скрипта заведения из ссылки (?s=…): страница общая для всех заведений. Берём только скрипт Google.
- * Пусто — страница Bus (адрес скрипта из config.js).
+ * Какой это бар — из ссылки: ?s=<id скрипта Google> (заведение на своём скрипте) или ?v=<заведение> (общий сервер
+ * «Барная книга», адрес сервера — BAR_CONFIG.SERVER_URL или по умолчанию). Пусто — страница Bus (адрес скрипта из config.js).
  */
-const SRV = (() => {
-  const ok = (x) => (/^AKfy[\w-]{20,200}$/.test(x || "") ? x : "");
-  const s = ok(new URLSearchParams(location.search).get("s"));
-  // Иконка на телефоне (PWA) открывает страницу без ?s= — тогда берём заведение, с которым открывали в прошлый раз.
+const SERVER_URL = String((window.BAR_CONFIG || {}).SERVER_URL || "https://bar-macbook.tail1e6821.ts.net").replace(/\/+$/, "");
+const LINK = (() => {
+  const okS = (x) => (/^AKfy[\w-]{20,200}$/.test(x || "") ? x : "");
+  const okV = (x) => (/^[a-z0-9][a-z0-9-]{0,40}$/.test(x || "") ? x : "");
+  const q = new URLSearchParams(location.search);
+  let s = okS(q.get("s")), v = s ? "" : okV(q.get("v"));
+  // Иконка на телефоне (PWA) открывает страницу без ?s= / ?v= — тогда берём заведение, с которым открывали в прошлый раз.
   // Ключ по адресу страницы: Bus и заведения живут на одном домене, страницу Bus это не трогает.
   const key = "bar:srv:" + location.pathname;
   try {
-    if (s) localStorage.setItem(key, s);
-    else if (!(window.BAR_CONFIG || {}).API_URL) return ok(localStorage.getItem(key));
+    if (s || v) localStorage.setItem(key, v ? "v:" + v : s);
+    else if (!(window.BAR_CONFIG || {}).API_URL) {
+      const x = localStorage.getItem(key) || "";
+      if (x.startsWith("v:")) v = okV(x.slice(2)); else s = okS(x);
+    }
   } catch (e) {}
-  return s;
+  return { s, v };
 })();
+/** Заведение на общем сервере (?v=). */
+const VENUE = LINK.v;
+/** Есть ли у страницы заведение (скрипт или сервер): всё, что раньше зависело от ?s=, работает и для ?v=. */
+const SRV = LINK.s || (VENUE ? "v:" + VENUE : "");
+/** Хвост ссылки на это же заведение: ?s=… или ?v=… */
+const SRV_Q = VENUE ? `?v=${VENUE}` : LINK.s ? `?s=${LINK.s}` : "";
 
 /** Настройки заведения с сервера (S.me.cfg). Нет cfg (старый сервер Bus) — всё как у Bus; у заведения — ничего от Bus. */
 const CFG_DEFAULT = SRV ? {
@@ -113,7 +125,7 @@ function empty(icon, text) { return `<div class="empty"><span class="e">${icon}<
  * Адрес скрипта: страница общая для всех заведений, бот кладёт id скрипта заведения в адрес (?s=…).
  * Берём только скрипт Google (script.google.com) — чужой сервер подставить нельзя. Нет ?s= — из config.js.
  */
-const API_URL = SRV ? `https://script.google.com/macros/s/${SRV}/exec` : (window.BAR_CONFIG || {}).API_URL;
+const API_URL = VENUE ? `${SERVER_URL}/api` : LINK.s ? `https://script.google.com/macros/s/${LINK.s}/exec` : (window.BAR_CONFIG || {}).API_URL;
 
 /** Вход с компьютера: ключ входа на этом компьютере {session, uid} — свой у каждого заведения. */
 const WEB_KEY = `bar:web:${SRV ? SRV.slice(-16) : "bus"}`;
@@ -126,7 +138,7 @@ async function api(action, params = {}) {
   let r;
   try {
     r = await fetch(url, { method: "POST", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action, initData: tg && tg.initData ? tg.initData : "", ...(WEB && WEBS ? { session: WEBS.session } : {}), ...params }) });
+      body: JSON.stringify({ action, initData: tg && tg.initData ? tg.initData : "", ...(WEB && WEBS ? { session: WEBS.session } : {}), ...params, ...(VENUE ? { venue: VENUE } : {}) }) });
   } catch (e) { throw new Error("Нет связи с сервером. Проверь интернет и попробуй ещё раз."); }
   let j = {};
   try { j = await r.json(); } catch (e) { throw new Error("Сервер ответил странно — попробуй ещё раз через минуту"); }
@@ -6561,7 +6573,7 @@ ACT.webCancel = () => renderLogin();
 
 // ---------- приглашение по почте: регистрация без Telegram ----------
 const INV_CODE = (() => { const c = new URLSearchParams(location.search).get("inv") || ""; return /^\w{16,64}$/.test(c) ? c : ""; })();
-const homeUrl = () => location.pathname + (SRV ? `?s=${SRV}` : "");
+const homeUrl = () => location.pathname + SRV_Q;
 async function renderInvitePage() {
   S.webOut = true;
   $("#tabs").style.display = "none";
@@ -6620,7 +6632,7 @@ ACT.rgGo = async (ds, el) => {
 /** «Ещё» → «Компьютер»: как открыть в браузере, где уже вошли, выйти. */
 async function renderWeb() {
   setHead("Компьютер", "приложение в браузере");
-  const url = location.origin + location.pathname + (SRV ? `?s=${SRV}` : "");
+  const url = location.origin + location.pathname + SRV_Q;
   view.innerHTML = `${WEB ? `<div class="card"><div class="t">✅ Вы вошли на этом компьютере</div>
       <button class="btn ghost" data-act="webOut">Выйти на этом компьютере</button></div>` : ""}
     <div class="card"><h2>Как открыть на компьютере</h2>
