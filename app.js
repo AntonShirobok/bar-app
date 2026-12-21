@@ -48,21 +48,33 @@ const S = { me: null, tab: "home", tk: null, stack: [], sched: { offset: 0, day:
             money: { offset: 0, week: 0 }, tkf: { sheet: 0, q: "", pf: false }, stockAll: false, alFilter: new Set() };
 
 /**
- * id скрипта заведения из ссылки (?s=…): страница общая для всех заведений. Берём только скрипт Google.
- * Пусто — страница Bus (адрес скрипта из config.js).
+ * Какой это бар — из ссылки: ?s=<id скрипта Google> (заведение на своём скрипте) или ?v=<заведение> (общий сервер
+ * «Барная книга», адрес сервера — BAR_CONFIG.SERVER_URL или по умолчанию). Пусто — страница Bus (адрес скрипта из config.js).
  */
-const SRV = (() => {
-  const ok = (x) => (/^AKfy[\w-]{20,200}$/.test(x || "") ? x : "");
-  const s = ok(new URLSearchParams(location.search).get("s"));
-  // Иконка на телефоне (PWA) открывает страницу без ?s= — тогда берём заведение, с которым открывали в прошлый раз.
+const SERVER_URL = String((window.BAR_CONFIG || {}).SERVER_URL || "https://barflysalon.antis1607.workers.dev").replace(/\/+$/, "");
+const LINK = (() => {
+  const okS = (x) => (/^AKfy[\w-]{20,200}$/.test(x || "") ? x : "");
+  const okV = (x) => (/^[a-z0-9][a-z0-9-]{0,40}$/.test(x || "") ? x : "");
+  const q = new URLSearchParams(location.search);
+  let s = okS(q.get("s")), v = s ? "" : okV(q.get("v"));
+  // Иконка на телефоне (PWA) открывает страницу без ?s= / ?v= — тогда берём заведение, с которым открывали в прошлый раз.
   // Ключ по адресу страницы: Bus и заведения живут на одном домене, страницу Bus это не трогает.
   const key = "bar:srv:" + location.pathname;
   try {
-    if (s) localStorage.setItem(key, s);
-    else if (!(window.BAR_CONFIG || {}).API_URL) return ok(localStorage.getItem(key));
+    if (s || v) localStorage.setItem(key, v ? "v:" + v : s);
+    else if (!(window.BAR_CONFIG || {}).API_URL) {
+      const x = localStorage.getItem(key) || "";
+      if (x.startsWith("v:")) v = okV(x.slice(2)); else s = okS(x);
+    }
   } catch (e) {}
-  return s;
+  return { s, v };
 })();
+/** Заведение на общем сервере (?v=). */
+const VENUE = LINK.v;
+/** Есть ли у страницы заведение (скрипт или сервер): всё, что раньше зависело от ?s=, работает и для ?v=. */
+const SRV = LINK.s || (VENUE ? "v:" + VENUE : "");
+/** Хвост ссылки на это же заведение: ?s=… или ?v=… */
+const SRV_Q = VENUE ? `?v=${VENUE}` : LINK.s ? `?s=${LINK.s}` : "";
 
 /** Настройки заведения с сервера (S.me.cfg). Нет cfg (старый сервер Bus) — всё как у Bus; у заведения — ничего от Bus. */
 const CFG_DEFAULT = SRV ? {
@@ -113,7 +125,7 @@ function empty(icon, text) { return `<div class="empty"><span class="e">${icon}<
  * Адрес скрипта: страница общая для всех заведений, бот кладёт id скрипта заведения в адрес (?s=…).
  * Берём только скрипт Google (script.google.com) — чужой сервер подставить нельзя. Нет ?s= — из config.js.
  */
-const API_URL = SRV ? `https://script.google.com/macros/s/${SRV}/exec` : (window.BAR_CONFIG || {}).API_URL;
+const API_URL = VENUE ? `${SERVER_URL}/api` : LINK.s ? `https://script.google.com/macros/s/${LINK.s}/exec` : (window.BAR_CONFIG || {}).API_URL;
 
 /** Вход с компьютера: ключ входа на этом компьютере {session, uid} — свой у каждого заведения. */
 const WEB_KEY = `bar:web:${SRV ? SRV.slice(-16) : "bus"}`;
@@ -126,7 +138,7 @@ async function api(action, params = {}) {
   let r;
   try {
     r = await fetch(url, { method: "POST", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action, initData: tg && tg.initData ? tg.initData : "", ...(WEB && WEBS ? { session: WEBS.session } : {}), ...params }) });
+      body: JSON.stringify({ action, initData: tg && tg.initData ? tg.initData : "", ...(WEB && WEBS ? { session: WEBS.session } : {}), ...params, ...(VENUE ? { venue: VENUE } : {}) }) });
   } catch (e) { throw new Error("Нет связи с сервером. Проверь интернет и попробуй ещё раз."); }
   let j = {};
   try { j = await r.json(); } catch (e) { throw new Error("Сервер ответил странно — попробуй ещё раз через минуту"); }
@@ -4848,6 +4860,8 @@ async function renderAdminSettings() {
   setHead("Настройки бара");
   if (!S.st) loading();
   try { S.st = { d: await rd("admin_settings", {}, { live: true, ok: () => !(S.st && Object.keys(S.st.draft).length) }), draft: {} }; } catch (e) { return fail(e); }
+  // свой бот и таблицы, которые сервер сам создать не может (только общий сервер; у прежнего скрипта такого действия нет — тогда блока нет)
+  try { S.stBot = await api("admin_bot"); } catch (e) { S.stBot = null; }
   drawAdminSettings();
 }
 function stVal(key, item) { return key in S.st.draft ? S.st.draft[key] : item ? item.value : undefined; }
@@ -4893,7 +4907,18 @@ function drawAdminSettings() {
   const warn = d.warnings && d.warnings.length ? `<div class="card"><h2>Проверьте</h2>${d.warnings.map(w => `<div class="small">⚠️ ${h(w)}</div>`).join("")}</div>` : "";
   const perms = d.perms ? `<div class="card" style="padding:0"><div class="item tap chev" data-act="stPerms"><div class="grow"><div class="t">🔑 Права</div>
     <div class="s">Что видит и что может править каждая роль</div></div></div></div>` : "";
-  view.innerHTML = `${warn}${perms}${group(d.groups[0])}${mods}${d.groups.slice(1).map(group).join("")}${tables}
+  const sb = S.stBot, bot = sb && sb.bot;
+  const botState = { ok: "работает", conflict: "токен ещё опрашивает другой процесс — остановите бота на старом месте", error: "нет связи с Telegram", unauthorized: "токен отозван", starting: "запускается", stopped: "остановлен" };
+  const botCard = sb ? `<div class="card"><h2>Свой бот</h2>
+    <div class="muted small">${bot.connected ? `Подключён: @${h(bot.username)} — ${h(botState[bot.state] || bot.state)}.` : "Сейчас бар работает через общий бот «Барная книга». Свой бот — по желанию: создай его у @BotFather (/newbot) и вставь токен."}</div>
+    ${sb.note ? `<div class="small" style="margin-top:6px">⚠️ ${h(sb.note)}</div>` : ""}
+    <input class="f" id="stBotToken" placeholder="123456789:AAE…" autocomplete="off" spellcheck="false" style="margin-top:8px">
+    <div class="row"><button class="btn sm" data-act="stBotSave">${bot.connected ? "Заменить бота" : "Подключить бота"}</button>${bot.connected ? '<button class="btn sm ghost" data-act="stBotOff">Отключить</button>' : ""}</div>
+    <div class="muted small" style="margin-top:6px">Токен — как пароль: в таблицу он не пишется и после сохранения нигде не показывается.</div></div>` : "";
+  const formCard = sb && sb.form ? `<div class="card"><h2>Таблицы для разделов</h2><div class="small">${h(sb.form.text)}</div>
+    ${sb.form.url ? `<button class="btn" style="margin-top:8px" data-act="link" data-url="${h(sb.form.url)}">Открыть форму</button>` : ""}
+    <div class="muted small" style="margin-top:6px">Откройте под тем же аккаунтом Google, которым создавали бар.</div></div>` : "";
+  view.innerHTML = `${warn}${perms}${group(d.groups[0])}${mods}${d.groups.slice(1).map(group).join("")}${formCard}${botCard}${tables}
     <div style="height:64px"></div>
     <div class="savebar ${dirty ? "on" : ""}"><button class="btn" data-act="stSave">Сохранить изменения${dirty ? ` (${dirty})` : ""}</button></div>`;
   view.querySelectorAll("[data-st]").forEach(inp => inp.addEventListener("input", () => {
@@ -4957,9 +4982,28 @@ ACT.stSave = async (ds, el) => {
     const r = await api("admin_settings_save", { values: S.st.draft });
     S.st = { d: r, draft: {} }; rdPut("admin_settings", {}, r);
     if (r.cfg && S.me) { S.me.cfg = r.cfg; nlApply(); }  // название, разделы и цвет меняются в приложении сразу
-    toast(r.made && r.made.length ? `Сохранено. Создано: ${r.made.join(", ")}` : "Сохранено");
+    if (r.form && S.stBot) S.stBot.form = r.form;  // раздел включили, а таблицы на Диске создаёт форма от имени владельца
+    toast(r.form ? "Сохранено. Для новых разделов нужны таблицы — см. «Таблицы для разделов» внизу" : r.made && r.made.length ? `Сохранено. Создано: ${r.made.join(", ")}` : "Сохранено");
     drawAdminSettings();
   } catch (e) { toast(e.message); el.disabled = false; }
+};
+async function stBotApply(token, el) {
+  el.disabled = true;
+  try {
+    const r = await api("admin_settings_save", { bot_token: token });
+    S.stBot = { ...(S.stBot || {}), bot: r.bot, note: r.bot.note || "" };
+    toast(r.bot.connected ? "Бот @" + r.bot.username + " подключён" : "Свой бот отключён");
+    drawAdminSettings();
+  } catch (e) { toast(e.message); el.disabled = false; }
+}
+ACT.stBotSave = (ds, el) => {
+  const t = ($("#stBotToken") || {}).value;
+  if (!t || !t.trim()) { toast("Вставь токен от @BotFather"); return; }
+  stBotApply(t.trim(), el);
+};
+ACT.stBotOff = (ds, el) => {
+  if (!confirm("Отключить свой бот? Бар останется в общем боте «Барная книга», а этот бот перестанет отвечать.")) return;
+  stBotApply("", el);
 };
 ACT.stLook = async (ds, el) => {
   if (!confirm("Оформить таблицы бара заново? Поменяются только цвета, ширина колонок и подсказки — данные останутся.")) return;
@@ -5414,6 +5458,10 @@ ACT.aSaveUser = async (ds, el) => {
   try {
     const r = await api("admin_user_update", body);
     if (r.timesheet && r.timesheet.created) toast("Сохранил и завёл личный табель");
+    else if (r.timesheet && r.timesheet.form) {  // общий сервер: файл на Диске владельца создаёт форма от его имени
+      toast("Сохранил. Личный табель создаёт форма");
+      if (confirm("Личный табель создаётся на Диске владельца. Открыть форму? (заходи тем же аккаунтом Google, которым создавали бар)")) ACT.link({ url: r.timesheet.form });
+    }
     else if (r.timesheet && r.timesheet.error) toast("Сохранил, но табель не завёлся: " + r.timesheet.error);
     const u = S.adm && S.adm.users.find(x => x.id === id);
     if (u) { Object.assign(u, { role: body.role, schedule_name: body.schedule_name, tips_name: body.tips_name, new: false }); LS.set("adm", S.adm); }
@@ -6525,7 +6573,7 @@ ACT.webCancel = () => renderLogin();
 
 // ---------- приглашение по почте: регистрация без Telegram ----------
 const INV_CODE = (() => { const c = new URLSearchParams(location.search).get("inv") || ""; return /^\w{16,64}$/.test(c) ? c : ""; })();
-const homeUrl = () => location.pathname + (SRV ? `?s=${SRV}` : "");
+const homeUrl = () => location.pathname + SRV_Q;
 async function renderInvitePage() {
   S.webOut = true;
   $("#tabs").style.display = "none";
@@ -6584,7 +6632,7 @@ ACT.rgGo = async (ds, el) => {
 /** «Ещё» → «Компьютер»: как открыть в браузере, где уже вошли, выйти. */
 async function renderWeb() {
   setHead("Компьютер", "приложение в браузере");
-  const url = location.origin + location.pathname + (SRV ? `?s=${SRV}` : "");
+  const url = location.origin + location.pathname + SRV_Q;
   view.innerHTML = `${WEB ? `<div class="card"><div class="t">✅ Вы вошли на этом компьютере</div>
       <button class="btn ghost" data-act="webOut">Выйти на этом компьютере</button></div>` : ""}
     <div class="card"><h2>Как открыть на компьютере</h2>
