@@ -773,10 +773,10 @@ div.fl-tx { cursor: default; }
 
 /* ========== Новый вид (бета-раздел newlook): html[data-look="new"], data-scheme — light / dark ========== */
 :root[data-look="new"] { color-scheme: light; --bg: #f2f2f4; --card: #ffffff; --text: #141416; --hint: #6b6b74; --head: #6b6b74;
-  --link: #b4512f; --accent: #c65a39; --accent-text: #ffffff; --danger: #d93a3f; --ok: #1f9d5c; --warn: #c77700;
+  --link: #2468c4; --accent: #2468c4; --accent-text: #ffffff; --danger: #d93a3f; --ok: #1f9d5c; --warn: #c77700;
   --line: rgba(20, 20, 22, .08); --soft: color-mix(in srgb, var(--accent) 12%, transparent); --r: 18px; }
 :root[data-look="new"][data-scheme="dark"] { color-scheme: dark; --bg: #0f0f12; --card: #1b1b20; --text: #f2f2f5; --hint: #8e8e98; --head: #8e8e98;
-  --link: #ff8a63; --accent: #ff6a3d; --accent-text: #1a0d08; --danger: #ff6b70; --ok: #3cc47c; --warn: #f0a63a;
+  --link: #6aa8ff; --accent: #4c8dff; --accent-text: #ffffff; --danger: #ff6b70; --ok: #3cc47c; --warn: #f0a63a;
   --line: rgba(255, 255, 255, .07); --soft: color-mix(in srgb, var(--accent) 18%, transparent); }
 :root[data-look="new"] body { font-family: "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 :root[data-look="new"] #top { padding: 18px 16px 8px; }
@@ -833,7 +833,7 @@ div.fl-tx { cursor: default; }
 .nl-sw { width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0; background: var(--c); cursor: pointer; position: relative; flex: none;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
 .nl-sw.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--c); }
-.nl-own { background: conic-gradient(#ff6a3d, #e8b130, #17806a, #4c5bd4, #a8234a, #ff6a3d); overflow: hidden; }
+.nl-own { background: conic-gradient(#2468c4, #e8b130, #17806a, #4c5bd4, #a8234a, #2468c4); overflow: hidden; }
 .nl-own.on { background: var(--c); }
 .nl-own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 :root[data-look="new"]:not([data-web]) .savebar { bottom: calc(80px + env(safe-area-inset-bottom)); background: none; padding-bottom: 8px; }

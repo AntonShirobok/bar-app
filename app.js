@@ -4870,7 +4870,7 @@ function drawAdminSettings() {
       <div class="row"><input class="f" id="stAdd_${i.key}" placeholder="Добавить…" autocomplete="off" enterkeyhint="done"><button class="btn sm" data-act="stTagAdd" data-k="${i.key}">Добавить</button></div>${help}</div>`;
     if (i.kind === "color") { const cur = String(v || "").toLowerCase(), own = cur && !NL_ACCS.some(x => x[0] === cur);
       return `<div>${lab}<div class="nl-sws">${NL_ACCS.map(([c, t], n) => `<button class="nl-sw ${cur === c || (!cur && !n) ? "on" : ""}" style="--c:${c}" data-act="stColor" data-c="${c}" aria-label="${t}" title="${t}"></button>`).join("")}
-        <label class="nl-sw nl-own ${own ? "on" : ""}" style="--c:${own ? cur : "#888"}" title="Свой цвет"><input type="color" data-stc="${i.key}" value="${own ? cur : "#ff6a3d"}" aria-label="Свой цвет"></label></div>${help}</div>`; }
+        <label class="nl-sw nl-own ${own ? "on" : ""}" style="--c:${own ? cur : "#888"}" title="Свой цвет"><input type="color" data-stc="${i.key}" value="${own ? cur : "#2468c4"}" aria-label="Свой цвет"></label></div>${help}</div>`; }
     if (i.kind === "pick") { const pick = new Set(v || []);
       return `<div>${lab}<div class="chips wrap">${stRoles().map(r => `<button class="chip ${pick.has(r) ? "on" : ""}" data-act="stPick" data-k="${i.key}" data-r="${h(r)}">${h(r)}</button>`).join("")}</div>${help}</div>`; }
     return "";
@@ -6625,7 +6625,7 @@ const NL_IC = {
 const nlIc = k => `<svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${NL_IC[k] || NL_IC.more}</svg>`;
 const newLook = () => !!S.me && modOn("newlook");
 /** Цвета заведения на выбор (как в прототипе); пусто в настройках — оранжевый. */
-const NL_ACCS = [["#ff6a3d", "Апельсин"], ["#a8234a", "Вино"], ["#17806a", "Бутылочное стекло"], ["#4c5bd4", "Индиго"], ["#e8b130", "Шампанское"], ["#3a3a40", "Графит"]];
+const NL_ACCS = [["#2468c4", "Синий, как раньше"], ["#a8234a", "Вино"], ["#17806a", "Бутылочное стекло"], ["#4c5bd4", "Индиго"], ["#e8b130", "Шампанское"], ["#3a3a40", "Графит"]];
 let NL_TONE = "calm";  // «Спокойный» / «Яркий» — свой у каждого, хранится на этом телефоне
 try { NL_TONE = localStorage.getItem("bar:tone") || "calm"; } catch (e) {}
 const nlRgb = hex => hex.replace("#", "").match(/../g).map(x => parseInt(x, 16) / 255);
@@ -6643,7 +6643,8 @@ function nlCalm(hex, dark) {
 }
 /** Акцент на экране: в светлой теме «спокойный» приглушает, в тёмной слишком тёмный цвет поднимаем, чтобы был виден. */
 function nlAccent(base, dark) {
-  const hex = /^#[0-9a-f]{6}$/i.test(base || "") ? base.toLowerCase() : "#ff6a3d";
+  const hex = /^#[0-9a-f]{6}$/i.test(base || "") ? base.toLowerCase() : "#2468c4";
+  if (hex === "#2468c4") return dark ? "#4c8dff" : hex;  // прежний синий приложения — как есть, без приглушения
   return dark ? (nlLum(hex) < .12 ? nlCalm(hex, true) : hex) : NL_TONE === "bright" ? hex : nlCalm(hex, false);
 }
 function nlPaint(base) {
