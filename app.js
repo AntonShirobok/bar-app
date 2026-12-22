@@ -114,7 +114,20 @@ function money(v) { return v === null || v === undefined ? "—" : Math.round(v)
 function hrs(v) { return v === null || v === undefined ? "—" : String(Math.round(v * 100) / 100).replace(".", ","); }
 function dt(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); }
 function human(iso) { const d = dt(iso); return `${WD[d.getDay()]}, ${d.getDate()} ${MGEN[d.getMonth()]}`; }
-function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600); }
+function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); el.classList.remove("undo"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2600); }
+/** Сообщение с кнопкой «Отменить» — для правок, которые сохраняются сразу. */
+function toastUndo(t, undo) {
+  toast(t);
+  const el = $("#toast"), b = document.createElement("button");
+  b.textContent = "Отменить";
+  b.addEventListener("click", () => { el.classList.remove("on", "undo"); haptic(); undo(); });
+  el.append(b);
+  el.classList.add("undo");
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.remove("on", "undo"), 6000);
+}
+/** Ушли с экрана — «Отменить» убираем: иначе правка вернётся там, где её уже не видно. */
+function undoHide() { const el = $("#toast"); if (el.classList.contains("undo")) el.classList.remove("on", "undo"); }
 function haptic(kind = "light") { try { tg && tg.HapticFeedback.impactOccurred(kind); } catch (e) {} }
 function setHead(title, sub = "") { $("#title").textContent = title; $("#sub").textContent = sub; const a = $("#headAct"); if (a) a.innerHTML = ""; }
 function loading() { view.innerHTML = '<div class="loader"></div>'; }
@@ -276,6 +289,8 @@ function rdDrop(...prefixes) {
 // ---------- навигация ----------
 const TABFN = {};  // вкладка → функция экрана (заполняется ниже: функции объявлены позже)
 function go(tab) {
+  undoHide();
+  if (S.tab !== tab) S.mEd = false;  // правка меню не переезжает на другие вкладки
   S.tab = tab; S.stack = []; S.pos = []; S.nav++;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   nlLens(tab);
@@ -308,9 +323,9 @@ function scrollBack(y) {
   };
   step();
 }
-function push(fn) { S.pos[S.stack.length] = window.scrollY; S.stack.push(fn); S.nav++; backBtn(); window.scrollTo(0, 0); view.dataset.s = fn.name; fn(); }
+function push(fn) { undoHide(); S.pos[S.stack.length] = window.scrollY; S.stack.push(fn); S.nav++; backBtn(); window.scrollTo(0, 0); view.dataset.s = fn.name; fn(); }
 function replaceTop(fn) { S.stack[S.stack.length - 1] = fn; S.nav++; view.dataset.s = fn.name; fn(); }
-function back() { S.stack.pop(); const y = S.pos[S.stack.length] || 0; S.nav++; backBtn(); if (newLook()) nlPaint(cfg().accent); const f = S.stack[S.stack.length - 1]; if (f) { view.dataset.s = f.name; f(); } else go(S.tab); scrollBack(y); }
+function back() { undoHide(); S.stack.pop(); const y = S.pos[S.stack.length] || 0; S.nav++; backBtn(); if (newLook()) nlPaint(cfg().accent); const f = S.stack[S.stack.length - 1]; if (f) { view.dataset.s = f.name; f(); } else go(S.tab); scrollBack(y); }
 function backBtn() {
   const wb = document.getElementById("webBack");
   if (wb) wb.hidden = !S.stack.length;
@@ -1040,6 +1055,7 @@ ACT.hoursSave = async (ds, el) => {
 // ================= ГРАФИК: календарный месяц =================
 async function renderSchedule() {
   setHead("График", S.me.schedule_name || "");
+  if (cards() && mod("schedule") && canEd("edit_sched") && S.sched.offset >= -1) $("#headAct").innerHTML = edBtn("schEdit");
   fresh("sch" + S.sched.offset, "schedule", { offset: S.sched.offset }, d => { S.schedData = d; drawSchedule(); });
   if (S.me.can_wishes) rd("wishes").then(w => {
     S.wishes = w;
@@ -1325,14 +1341,14 @@ function tkAddable(map) {
 }
 
 // ---------- «Из техкарт»: отметить, поставить цены, добавить разом ----------
-function t2mStart(name) {
-  S.t2m = { sel: new Set(name ? [name] : []), price: {}, q: name || "", same: "", sec: "", newName: "" };
+function t2mStart(name, sec) {
+  S.t2m = { sel: new Set(name ? [name] : []), price: {}, q: name || "", same: "", sec: sec || "", newName: "" };
   push(renderTkToMenu);
 }
-ACT.t2mOpen = async () => {
+ACT.t2mOpen = async ds => {
   try { await loadTK(); await loadTkMenu(); } catch (e) { return toast(e.message); }
   if (!S.amEdit || !S.amData) return toast("Меню сейчас не открылось — попробуй ещё раз");
-  t2mStart();
+  t2mStart("", ds.sec);
 };
 const t2mAll = () => tkAddable(tkMenuMap() || new Map());
 const t2mShown = () => t2mAll().filter(r => !S.t2m.q.trim() || norm(r.name).includes(norm(S.t2m.q.trim())));
@@ -2198,13 +2214,14 @@ async function renderStock() {
 function drawStock() {
   const d = S.stock, st = stkState(), edit = !!d.editable_have, venue = !!d.venue;
   if (venue && st.mode === "make") st.mode = "buy";  // у заведений «Сток» — только покупное, заготовки в техкартах
+  if (cards() && edit && canEd("edit_stock")) $("#headAct").innerHTML = edBtn("stockEdit");
   if (!edit && st.mode === "inv") st.mode = venue ? "buy" : "make";
   d.items.forEach(i => { i.make = stkMake(i); });
   const seg = (m, t) => `<button data-act="stockMode" data-a="${m}" class="${st.mode === m ? "on" : ""}">${t}</button>`;
   const segs = venue ? seg("buy", `Заказать · ${stkCnt("buy")}`) + (edit ? seg("inv", "Инвентаризация") : "") + seg("all", "Весь сток")
     : seg("make", `Сделать · ${stkCnt("make")}`) + seg("buy", `Заказать · ${stkCnt("buy")}`) + (edit ? seg("inv", "Инвентаризация") : "") + seg("all", "Весь сток");
   let html = `${canEd("edit_stock") ? `<div class="btns tight"><button class="btn ghost" data-act="open" data-s="orders">🧾 Собрать заказ</button>
-      ${edit ? '<button class="btn ghost" data-act="stockEdit">✎ Править список</button>' : ""}</div>` : ""}
+      ${edit && !cards() ? '<button class="btn ghost" data-act="stockEdit">✎ Править список</button>' : ""}</div>` : ""}
     <div class="seg ${venue ? (edit ? "three" : "two") : "four"}">${segs}</div>
     ${edit ? '<div class="muted small" id="stkStat" style="margin:0 4px 8px;min-height:1.2em"></div>' : ""}`;
   if (st.mode === "inv" && cntOn()) html += '<button class="btn sc-start" data-act="cntOpen">👆 Считать по одной — свайпом</button>';
@@ -2572,9 +2589,13 @@ ACT.stockMadeGo = async (ds, el) => {
 async function stkFlushNow() { const st = stkState(); while (st.busy) await new Promise(r => setTimeout(r, 100)); if (st.q.size) await stkFlush(); }
 
 // --- владелец: список ---
-ACT.stockEdit = () => push(renderStockEdit);
+ACT.stockEdit = async () => {
+  if (cards()) { const nav = S.nav; await stkFlushNow(); if (nav !== S.nav) return; }  // отмеченные остатки сначала записать
+  push(renderStockEdit);
+};
 async function renderStockEdit() {
-  setHead("Список стока", "покупное");
+  setHead(cards() ? "Сток" : "Список стока", cards() ? "правка · нажми на позицию" : "покупное");
+  if (cards()) $("#headAct").innerHTML = ED_DONE;
   if (!S.stkEdit) loading();
   try { [S.stkEdit] = await Promise.all([api("admin_stock"), S.stock ? 0 : rd("stock").then(d => { S.stock = d; })]); } catch (e) { return fail(e); }
   drawStockEdit();
@@ -2583,6 +2604,14 @@ function drawStockEdit() {
   const d = S.stkEdit;
   // заготовки правятся в техкартах — здесь их не показываем; раздел, где были одни заготовки, тоже скрыт
   const shown = d.sections.map(sc => ({ sc, items: sc.items.filter(i => !i.prep) })).filter(x => x.items.length || !x.sc.items.length);
+  if (cards()) {  // тот же вид, что у правки меню; порядок строк — в форме позиции
+    view.innerHTML = shown.map(({ sc, items }) => `<div class="med-h"><h2>${h(sc.name)}</h2>${sc.row ? `<button class="med-eye" data-act="skSec" data-row="${sc.row}" aria-label="Раздел «${h(sc.name)}»: название">${nlSvg("pencil")}</button>` : ""}</div>
+      <div class="med-list">${items.map(i => `<button class="med-row med-tap" data-act="skItem" data-row="${i.row}" data-sec="${sc.row ?? ""}"><span class="med-n"><b>${h(i.name)}</b><small>${[`держать ${stkQty(i.need ?? 0) || 0} ${h(i.unit)}`, i.pack ? `по ${stkQty(i.pack)} ${h(i.pack_unit || i.unit)}` : "", h(i.sup || "")].filter(Boolean).join(" · ")}</small></span>${nlSvg("pencil")}</button>`).join("")}
+        <button class="med-add" data-act="skItem" data-row="0" data-sec="${sc.row ?? ""}">＋ Добавить в «${h(sc.name)}»</button></div>`).join("")
+      + `<button class="btn ghost cf-btn" data-act="skSec" data-row="0">＋ Раздел</button>
+      <div class="muted small" style="margin:10px 4px 0">Здесь только покупное. Заготовки попадают в сток сами — из техкарт.</div>`;
+    return;
+  }
   const blocks = shown.map(({ sc, items }) => `<div class="card"><div class="row between" style="align-items:center"><h2 style="margin:0">${h(sc.name)}</h2>
       ${sc.row ? `<button class="btn sm ghost" data-act="skSec" data-row="${sc.row}">Раздел…</button>` : ""}</div>
     <div class="list">${items.map((i, n) => `<div class="item"><div class="grow tap" role="button" tabindex="0" data-act="skItem" data-row="${i.row}" data-sec="${sc.row ?? ""}">
@@ -2844,7 +2873,9 @@ ACT.ordExample = async (ds, el) => {
 
 // ================= МЕНЮ =================
 async function renderMenu() {
+  if (menuEd() && S.mEd) return renderMenuEd();
   setHead("Меню");
+  if (menuEd()) $("#headAct").innerHTML = edBtn("mEdit");
   fresh("menu", "menu", {}, d => { S.menu = d; preloadPhotos(d); drawMenuScreen(); });
 }
 function drawMenuScreen() {
@@ -2868,6 +2899,138 @@ function drawMenuScreen() {
   $("#mq").addEventListener("input", e => { S.menuQ = e.target.value; drawMenu(); });
   drawMenu();
 }
+// ---------- правка прямо в меню (общий сервер): цена в строке, глаз, добавить; всё сохраняется сразу ----------
+/** Записи идут строго по очереди: «Отменить» не обгонит саму правку. */
+let mEdQ = Promise.resolve(), mEdN = 0;
+function mEdSend(run, fail) {
+  mEdN++;
+  mEdQ = mEdQ.then(run).then(() => { S.menu = null; LS.set("menu", null); rdDrop("menu", "allergens"); }).catch(e => { fail(); toast("Не сохранилось: " + e.message); });
+  return mEdQ;
+}
+const edBtn = act => `<button class="ed-btn" data-act="${act}">${nlSvg("pencil")}Изменить</button>`;
+const ED_DONE = '<button class="ed-btn on" data-act="edDone">Готово</button>';
+/** «Готово» на экранах правки графика и стока: дождаться записи и вернуться туда, откуда пришли. */
+ACT.edDone = async () => {
+  const nav = S.nav;
+  undoHide();
+  if (seTop()) {
+    await seIdle();
+    if (nav !== S.nav) return;
+    if (S.tab === "schedule" && S.stack.length === 1) { S.sched.offset = seOff(); S.sched.day = S.se.day || null; }  // остаёмся на том же дне
+  }
+  back();
+};
+ACT.schEdit = async () => {
+  const nav = S.nav, t = dt(S.me.today), m = new Date(t.getFullYear(), t.getMonth() + S.sched.offset, 1);
+  if (S.se) await seIdle();  // прошлые правки — в свой месяц
+  if (nav !== S.nav) return;
+  S.seGo = { y: m.getFullYear(), m: m.getMonth() + 1, day: S.sched.day || 0 };
+  push(renderSchedEd);
+};
+ACT.mEdit = async () => {
+  if (!S.mEd) { S.mEd = true; S.menuQ = ""; S.alFilter.clear(); window.scrollTo(0, 0); return renderMenu(); }
+  const nav = S.nav;
+  undoHide();
+  await mEdQ;  // последняя цена должна успеть записаться
+  if (nav !== S.nav) return;
+  S.mEd = false; S.menuQ = "";
+  window.scrollTo(0, 0);
+  renderMenu();
+};
+async function renderMenuEd() {
+  setHead("Меню", "правка · сохраняется сразу");
+  $("#headAct").innerHTML = '<button class="ed-btn on" data-act="mEdit">Готово</button>';
+  const kit = S.menuMode === "kitchen", nav = S.nav;
+  S.am = S.am || { mode: "bar", open: new Set() };
+  const had = !!(S.amData && (kit ? S.amKit : S.amEdit));
+  if (had) drawMenuEd(); else loading();  // то, что уже знаем, — сразу; свежее подставим, если человек ещё ничего не тронул
+  await mEdQ;
+  const n = mEdN, tk0 = S.tk, was = had ? JSON.stringify([S.amData, kit ? S.amKit : S.amEdit]) : "", other = () => nav !== S.nav || !S.mEd || kit !== (S.menuMode === "kitchen");
+  try {
+    const [d, m] = await Promise.all([api("admin_menu"), api(kit ? "admin_kitchen" : "admin_barmenu"), !kit && mod("tk") ? loadTK().catch(() => {}) : null]);
+    if (other() || n !== mEdN || (had && typing())) return;
+    S.amData = d; rdPut("admin_menu", {}, d);
+    if (kit) S.amKit = m; else S.amEdit = m;
+    rdPut(kit ? "admin_kitchen" : "admin_barmenu", {}, m);
+    if (had && JSON.stringify([d, m]) === was && S.tk === tk0) return;
+  } catch (e) {
+    if (other()) return;
+    if (had) return toast("Не обновилось: " + e.message);
+    view.innerHTML = mEdSeg() + `<div class="card">${empty("😕", h(e.message))}</div>`;
+    return;
+  }
+  drawMenuEd();
+}
+const mEdSeg = () => `<div class="seg"><button data-act="menuMode" data-m="bar" class="${S.menuMode === "kitchen" ? "" : "on"}">Бар</button><button data-act="menuMode" data-m="kitchen" class="${S.menuMode === "kitchen" ? "on" : ""}">Кухня</button></div>`;
+/** Разделы для правки: бар и кухня в одном виде; sk — ключ скрытия раздела. */
+function mEdSections() {
+  return S.menuMode === "kitchen"
+    ? S.amKit.sections.map(sc => ({ sc, title: sc.name, sk: "kitchen|" + sc.name, price: sc.fields.includes("price") }))
+    : S.amEdit.sections.map(sc => { const t = secTitle(sc, S.amData); return { sc, title: t, sk: "bar|" + t, price: true }; });
+}
+function drawMenuEd() {
+  const nAdd = S.menuMode !== "kitchen" && mod("tk") && S.tk ? tkAddable(tkMenuMap() || new Map()).length : 0;
+  view.innerHTML = mEdSeg() + `<input class="search" id="mq" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off" value="${h(S.menuQ || "")}">
+    ${nAdd ? `<button class="btn ghost cf-btn" data-act="t2mOpen">Добавить из техкарт · ${nAdd}</button>` : ""}<div id="mEdList"></div>
+    <button class="btn ghost cf-btn" data-act="${S.menuMode === "kitchen" ? 'kiSec" data-sheet="' : 'bmSec" data-row="0'}">＋ Раздел</button>`;
+  $("#mq").addEventListener("input", e => { S.menuQ = e.target.value; drawMenuEdList(); });
+  drawMenuEdList();
+}
+function drawMenuEdList() {
+  const kit = S.menuMode === "kitchen", hid = S.amData.hidden, q = norm((S.menuQ || "").trim()), secs = mEdSections();
+  const eye = (kind, key, on, name) => `<button class="med-eye ${on ? "" : "off"}" data-act="mEye" data-kind="${kind}" data-key="${h(key)}" data-n="${h(name)}" aria-pressed="${on}" aria-label="${on ? "Спрятать" : "Показать"}: ${h(name)}">${nlSvg(on ? "eye" : "eyeoff")}</button>`;
+  const html = secs.map(({ sc, title, sk, price }, n) => {
+    const list = sc.items.filter(i => !q || norm(i.name).includes(q)), secOn = !hid.s[sk];
+    if (q && !list.length) return "";
+    return `<div class="med-h"><h2>${h(title)}</h2>${sc.items.length ? eye("s", sk, secOn, "раздел «" + title + "»") : ""}
+        <button class="med-eye" data-act="${kit ? "kiSec" : "bmSec"}" data-sheet="${h(sc.sheet || "")}" data-row="${sc.row || ""}" aria-label="Раздел «${h(title)}»: название">${nlSvg("pencil")}</button></div>
+      <div class="med-list">${list.map(i => {
+        const on = !hid.i[sk + "|" + i.name], see = secOn && on && i.show !== false;
+        const why = i.show === false ? "скрыто в таблице" : !secOn ? "раздел спрятан" : on ? "" : "спрятано из меню";
+        return `<div class="med-row ${see ? "" : "dim"}">${eye("i", sk + "|" + i.name, on, i.name)}
+          <button class="med-n" data-act="${kit ? "kiItem" : "bmItem"}" data-row="${i.row}" data-sec="${sc.row || ""}" data-sheet="${h(sc.sheet || "")}" data-sk="${h(sk)}"><b>${h(i.name)}</b>${why ? `<small>${why}</small>` : ""}</button>
+          ${price ? `<input class="f num med-p" inputmode="${/[^\d.,\s]/.test(String(i.price ?? "")) ? "text" : "decimal"}" maxlength="40" autocomplete="off" placeholder="цена" aria-label="Цена: ${h(i.name)}" data-s="${n}" data-row="${i.row}" value="${h(i.price ?? "")}">` : ""}</div>`; }).join("")}
+        ${q ? "" : `<button class="med-add" data-act="${kit ? "kiItem" : "bmItem"}" data-row="0" data-sec="${sc.row || ""}" data-sheet="${h(sc.sheet || "")}" data-sk="${h(sk)}">＋ Добавить в «${h(title)}»</button>`}</div>`;
+  }).join("");
+  const box = $("#mEdList");
+  box.innerHTML = html || `<div class="card">${empty("🔍", q ? "Ничего не нашлось" : "Меню пока пустое — добавь раздел")}</div>`;
+  box.querySelectorAll(".med-p").forEach(inp => {
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") inp.blur(); });
+    inp.addEventListener("change", () => {
+      const { sc } = secs[Number(inp.dataset.s)], it = sc.items.find(x => x.row === Number(inp.dataset.row));
+      mEdPrice(kit, sc, it, inp);
+    });
+  });
+}
+function mEdPrice(kit, sc, it, inp) {
+  const old = String(it.price ?? ""), val = inp.value.trim();
+  if (val === old) return;
+  if (!priceOk(val)) { inp.value = old; return toast("Цена — число, например 750 или 350 / 800"); }
+  const show = p => { it.price = p; const e = view.querySelector(`.med-p[data-row="${it.row}"][aria-label="${CSS.escape("Цена: " + it.name)}"]`); if (e) e.value = p; };
+  const put = (p, prev) => {
+    show(p);
+    mEdSend(async () => {
+      const r = kit ? await api("admin_kitchen_save", { op: "update_item", sheet: sc.sheet, row: it.row, was: it.name, price: p })
+        : await api("admin_barmenu_save", { op: "set_price", row: it.row, was: it.name, price: p });
+      rdPut(kit ? "admin_kitchen" : "admin_barmenu", {}, r);
+      S.rcpPos = null;  // карточка, открытая из меню, показывала прежнюю цену
+    }, () => show(prev));
+  };
+  put(val, old);
+  const text = `${it.name}: ${priceText(val)}`;
+  if (priceOk(old)) toastUndo(text, () => put(old, val)); else toast(text);
+}
+ACT.mEye = ds => {
+  const { kind, key, n } = ds, H = () => S.amData.hidden[kind];
+  const paint = hide => { if (hide) H()[key] = 1; else delete H()[key]; if ($("#mEdList")) drawMenuEdList(); };
+  const put = hide => {
+    paint(hide);
+    mEdSend(async () => { await api("admin_menu_hide", { kind, key, hide }); rdDrop("admin_menu"); }, () => paint(!hide));
+  };
+  const hide = !H()[key];
+  put(hide);
+  toastUndo(hide ? `Спрятано из меню: ${n}` : `Снова в меню: ${n}`, () => put(!hide));
+};
 /** Первое число в строке: «58 кл на 100гр.» → 58, «139 гр» → 139. */
 function firstNum(v) {
   const m = /(\d+(?:[.,]\d+)?)/.exec(String(v || ""));
@@ -3772,8 +3935,10 @@ async function seIdle() {  // дождаться, пока накопленно�
 }
 
 async function renderSchedEd() {
-  setHead("График", "править смены");
+  setHead("График", cards() ? "правка · сохраняется сразу" : "править смены");
+  if (cards()) $("#headAct").innerHTML = ED_DONE;
   const se = S.se = S.se || { y: 0, m: 0, view: wide() ? "table" : "days", day: 0, sel: new Set(), pick: false, q: new Map(), stat: "", busy: false };
+  if (S.seGo) { Object.assign(se, S.seGo, { sel: new Set(), pick: false, stat: "" }); S.seGo = null; }  // открыли из «Графика» — тот же месяц и день
   if (!se.y) { const t = dt(S.me.today); se.y = t.getFullYear(); se.m = t.getMonth() + 1; }
   if (!se.d || se.d.year !== se.y || se.d.month !== se.m) loading();
   if (se.d && se.d.year === se.y && se.d.month === se.m && se.q.size) return drawSchedEd();  // вернулись с другого экрана, а правки ещё уходят
@@ -3897,7 +4062,8 @@ function seDays(d, se) {
   let strip = "";
   for (let i = 1; i <= d.days; i++) {
     const wd = d.wd[i - 1], has = d.sections.some(sc => sc.people.some(p => !seIsOff(p.shifts[i])));
-    strip += `<button class="seday ${i === day ? "sel" : ""} ${i === td ? "td" : ""} ${seWeekend(wd) ? "we" : ""}" data-act="seDay" data-i="${i}"><small>${wd}</small><b>${i}</b><i class="${has ? "has" : ""}"></i></button>`;
+    const low = cards() && i >= td && seOff() >= 0 && d.sections.some(sc => { const c = seCover(sc, i); return c && c.have < c.need; });  // по правилам графика людей не хватает
+    strip += `<button class="seday ${i === day ? "sel" : ""} ${i === td ? "td" : ""} ${seWeekend(wd) ? "we" : ""}" data-act="seDay" data-i="${i}"><small>${wd}</small><b>${i}</b><i class="${low ? "low" : has ? "has" : ""}"></i></button>`;
   }
   let html = `<div class="sedays">${strip}</div><div class="card"><h3>${human(seIso(day))}</h3>`;
   if (!d.sections.some(sc => sc.people.length)) html += `<div class="muted small">Людей в графике нет — добавь их в «👥 Люди».</div>`;
@@ -4039,10 +4205,11 @@ function sePickDone(value) {
   seApply(targets, value);
 }
 /** Поставить значение в клетки: сразу на экране, на сервер — пакетом. */
-function seApply(targets, value) {
+function seApply(targets, value, back1) {
   const se = S.se;
   value = String(value || "").trim();
   let n = 0;
+  const undo = [], y = se.y, m = se.m;
   targets.forEach(t => {
     const p = sePersonAt(t.row);
     if (!p) return;
@@ -4051,9 +4218,19 @@ function seApply(targets, value) {
     se.q.set(key, { row: t.row, was: p.name, day: t.day, value, prev: q ? q.prev : old });
     if (value) p.shifts[t.day] = value; else delete p.shifts[t.day];
     n++;
+    undo.push({ row: t.row, name: p.name, day: t.day, old });
   });
   se.sel = new Set(); se.pick = false;
   drawSchedEd();
+  if (n && cards() && !back1) {
+    const o = undo[0], text = value ? seShort(value) : "выходной";
+    toastUndo(n === 1 ? `${o.name}, ${o.day} ${MGEN[m - 1]}: ${text}` : `${n} ${plural(n, "смена", "смены", "смен")}: ${text}`, () => {
+      if (S.se.y !== y || S.se.m !== m) return toast("Вернись в тот же месяц и поправь смену");
+      const by = new Map();  // прежние значения могли быть разными
+      undo.forEach(u => { const p = sePersonAt(u.row); if (p && p.name === u.name) by.set(u.old, [...(by.get(u.old) || []), { row: u.row, day: u.day }]); });
+      by.forEach((list, old) => seApply(list, old, true));
+    });
+  }
   if (n) { seStat("Сохраняю…"); clearTimeout(se.t); se.t = setTimeout(seFlush, SE_WAIT); }
 }
 async function seFlush() {
@@ -4068,6 +4245,7 @@ async function seFlush() {
     seDropCaches();
     if (se.y === y && se.m === m && !se.q.size) se.d = r;
     seStat("Сохранено ✓");
+    if (cards() && S.tab === "schedule" && !S.stack.length) renderSchedule();  // вернулись, не дождавшись записи, — показать новое
   } catch (e) {
     toast(e.message);
     seStat("Не сохранилось");
@@ -4606,7 +4784,7 @@ ACT.bmFromTk = () => {
 function bmApply(r, msg) {
   S.rcpPos = null;  // цена с карточки, открытой из меню, могла устареть
   S.amEdit = r; S.menu = null; LS.set("menu", null); rdDrop("menu", "admin_menu", "admin_barmenu", "allergens");
-  if (S.bm && S.bm.sk) S.am.open.add(S.bm.sk);
+  if (S.bm && S.bm.sk && S.am) S.am.open.add(S.bm.sk);
   toast(msg || "Сохранено");
 }
 async function bmCall(body, el) {

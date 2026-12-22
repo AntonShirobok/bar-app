@@ -551,6 +551,7 @@ textarea.f { width: 100%; border: 1px solid var(--line); background: var(--bg); 
 .seday.sel { background: var(--accent); border-color: transparent; }
 .seday.sel small, .seday.sel b { color: var(--accent-text); }
 .seday.sel i.has { background: var(--accent-text); }
+.seday i.low { background: var(--warn); width: 7px; height: 7px; }
 .seval { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--accent); }
 .seval.off { color: var(--hint); font-weight: 400; font-size: 13px; }
 
@@ -1195,3 +1196,30 @@ div.fl-tx { cursor: default; }
 .t2m-bar .btn { margin-top: 6px; min-height: 48px; width: 100%; }
 :root[data-look="new"]:not([data-web]) .t2m-bar { bottom: calc(84px + env(safe-area-inset-bottom)); }
 @media (min-width: 900px) { :root[data-web] .t2m-bar { bottom: 0; } }
+
+/* ===== правка прямо в меню ===== */
+.ed-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--soft); color: var(--link); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.ed-btn svg { width: 18px; height: 18px; }
+.ed-btn.on { background: var(--accent); color: var(--accent-text, #fff); }
+.med-h { display: flex; align-items: center; padding: 12px 2px 6px 6px; }
+.med-h h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 700; color: var(--text); text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
+.med-list { background: var(--card); border-radius: 18px; overflow: hidden; margin-bottom: 8px; }
+.med-row { display: flex; align-items: center; gap: 4px; padding: 6px 12px 6px 4px; }
+.med-row + .med-row, .med-add { border-top: 1px solid var(--line); }
+.med-eye { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; background: none; color: var(--link); cursor: pointer; }
+.med-eye svg { width: 22px; height: 22px; }
+.med-eye.off { color: var(--hint); }
+.med-n { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.med-n b { font-weight: 600; }
+.med-n small { display: block; font-size: 13px; color: var(--hint); }
+.med-row.med-tap { width: 100%; padding: 8px 14px; border: 0; background: none; font: inherit; color: var(--link); cursor: pointer; }
+.med-row.med-tap + .med-row { border-top: 1px solid var(--line); }
+.med-row.med-tap svg { width: 18px; height: 18px; flex: none; }
+.med-row.med-tap + .med-add { border-top: 1px solid var(--line); }
+.med-row.dim .med-n b { color: var(--hint); }
+input.f.med-p { width: 108px; flex: none; min-height: 44px; margin: 0; font-size: 16px; text-align: right; }
+.med-add { display: block; width: 100%; min-height: 48px; padding: 0 14px; border-width: 1px 0 0; background: none; color: var(--link); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.med-add:first-child { border-top: 0; }
+#toast.undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 6px 4px 14px; }
+#toast.undo.on { pointer-events: auto; }
+#toast.undo button { min-height: 44px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; flex: none; cursor: pointer; }
