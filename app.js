@@ -276,7 +276,7 @@ function rdDrop(...prefixes) {
 // ---------- навигация ----------
 const TABFN = {};  // вкладка → функция экрана (заполняется ниже: функции объявлены позже)
 function go(tab) {
-  S.tab = tab; S.stack = []; S.nav++;
+  S.tab = tab; S.stack = []; S.pos = []; S.nav++;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   nlLens(tab);
   if (newLook()) nlPaint(cfg().accent);  // ушли из настроек, не сохранив цвет, — вернуть сохранённый
@@ -286,9 +286,31 @@ function go(tab) {
   view.dataset.s = fn.name;  // экран — для раскладки на компьютере (app.css, «компьютер»)
   fn();
 }
-function push(fn) { S.stack.push(fn); S.nav++; backBtn(); window.scrollTo(0, 0); view.dataset.s = fn.name; fn(); }
+/** Где остановились на каждом экране под открытым: S.pos[глубина] — прокрутка. «Назад» возвращает на то же место. */
+S.pos = [];
+/**
+ * Вернуть прокрутку. Экран может дорисовываться (загрузка, свежие данные), поэтому место держим до 3 с —
+ * пока человек сам не тронул экран и не ушёл дальше.
+ */
+function scrollBack(y) {
+  if (!newLook()) return;  // бары на прежнем виде — как раньше
+  if (!(y > 0)) { window.scrollTo(0, 0); return; }
+  const nav = S.nav, till = Date.now() + 3000, evs = ["touchstart", "pointerdown", "wheel", "keydown"];
+  let off = false;
+  const stop = () => { off = true; evs.forEach(t => window.removeEventListener(t, stop, true)); };
+  evs.forEach(t => window.addEventListener(t, stop, { capture: true, passive: true }));
+  const step = () => {
+    if (off) return;
+    if (nav !== S.nav || Date.now() > till) { stop(); return; }
+    const to = Math.min(y, document.documentElement.scrollHeight - window.innerHeight);
+    if (Math.abs(window.scrollY - to) > 1) window.scrollTo(0, to);
+    requestAnimationFrame(step);
+  };
+  step();
+}
+function push(fn) { S.pos[S.stack.length] = window.scrollY; S.stack.push(fn); S.nav++; backBtn(); window.scrollTo(0, 0); view.dataset.s = fn.name; fn(); }
 function replaceTop(fn) { S.stack[S.stack.length - 1] = fn; S.nav++; view.dataset.s = fn.name; fn(); }
-function back() { S.stack.pop(); S.nav++; backBtn(); if (newLook()) nlPaint(cfg().accent); const f = S.stack[S.stack.length - 1]; if (f) { view.dataset.s = f.name; f(); } else go(S.tab); }
+function back() { S.stack.pop(); const y = S.pos[S.stack.length] || 0; S.nav++; backBtn(); if (newLook()) nlPaint(cfg().accent); const f = S.stack[S.stack.length - 1]; if (f) { view.dataset.s = f.name; f(); } else go(S.tab); scrollBack(y); }
 function backBtn() {
   const wb = document.getElementById("webBack");
   if (wb) wb.hidden = !S.stack.length;
