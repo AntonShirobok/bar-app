@@ -1394,7 +1394,9 @@ function renderRecipe(id, calc) {
   const usedIn = S.tk.recipes.filter(x => x.ing.some(i => i.link === r.id));
   if (usedIn.length) html += nlr ? `<div class="nl-sect2">Используется в</div><div class="nl-list">${usedIn.map(x => `<button class="nl-cell" data-act="recipe" data-id="${x.id}"><span class="nl-sq">${nlSvg(x.pf ? "flask" : "cocktail")}</span><span class="nl-tx"><b>${h(x.name)}</b></span><span class="nl-chev">${nlSvg("right")}</span></button>`).join("")}</div>`
     : `<div class="card"><h2>Используется в</h2><div class="list">${usedIn.map(x => `<div class="item tap chev" data-act="recipe" data-id="${x.id}"><div class="t">${h(x.name)}</div></div>`).join("")}</div></div>`;
-  view.innerHTML = html;
+  // фото позиции меню бара, связанной с этой ТК, — из уже загруженного меню, сервер не ждём
+  const mn = S.menu || LS.get("menu"), mi = ((mn && mn.bar) || []).find(x => x.tk_id === r.id && x.photo);
+  view.innerHTML = (mi ? `<img class="hero-photo" src="${h(photoSrc(mi.photo, 1000))}" alt="${h(mi.name)}">` : "") + html;
   stkBind();
   const inp = $("#calcN");
   if (inp) inp.addEventListener("change", e => {
@@ -2504,16 +2506,19 @@ function drawMenu() {
       ${open ? `<div class="acc-b">${list.map(i => menuRow(i, kitchen, anyPhoto)).join("")}</div>` : ""}</div>`;
   }).join("");
 }
+/** Нажатие на строку меню → карточка; bar отличает позицию бара от блюда кухни с тем же «раздел|название». */
+const dishAttr = (i, kitchen) => `data-act="dish" data-k="${h(i.section + "|" + i.name)}"${kitchen ? "" : ' data-bar="1"'}`;
 function menuRow(i, kitchen, anyPhoto) {
   const price = i.price ? money(i.price) : i.price_text ? h(i.price_text) + " ₽" : "";
   const info = kitchen ? [h(i.weight || ""), kcalTotal(i), i.kbju ? `Б ${g1(i.kbju.p)} · Ж ${g1(i.kbju.f)} · У ${g1(i.kbju.c)}` : ""]
     : [i.volume ? h(i.volume.replace(/(\d)\s*мл/, "$1 мл")) : "", i.name_en && i.name_en !== i.name ? h(i.name_en) : ""];
   const line = info.filter(Boolean).join(" · ");
-  return `<div class="dish ${kitchen ? "tap" : ""}" ${kitchen ? `data-act="dish" data-k="${h(i.section + "|" + i.name)}"` : ""}>${i.photo ? `<img src="${h(photoSrc(i.photo, 240))}" alt="" width="76" height="76" decoding="async">` : (kitchen && anyPhoto ? '<div class="nophoto">🍽</div>' : "")}
+  const tap = kitchen || !!i.photo;  // позиция бара открывается карточкой, только если у неё есть фото
+  return `<div class="dish ${tap ? "tap" : ""}" ${tap ? dishAttr(i, kitchen) : ""}>${i.photo ? `<img src="${h(photoSrc(i.photo, 240))}" alt="" width="76" height="76" decoding="async">` : (anyPhoto ? `<div class="nophoto">${kitchen ? "🍽" : "🍸"}</div>` : "")}
       <div class="grow"><div class="row between" style="align-items:flex-start"><div class="t">${h(i.name)} ${i.new ? '<span class="tag ok">NEW</span>' : ""}</div>
       ${price ? `<b class="num" style="white-space:nowrap">${price}</b>` : ""}</div>
       ${line ? `<div class="muted small">${line}</div>` : ""}
-      ${i.composition ? `<div class="s ${kitchen ? "clamp" : ""}">${h(i.composition)}</div>` : ""}
+      ${i.composition ? `<div class="s ${tap ? "clamp" : ""}">${h(i.composition)}</div>` : ""}
       ${alTags(i)}
       ${venue() && i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:6px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
     </div></div>`;
@@ -2574,9 +2579,9 @@ function nlDish(i, kitchen, anyPhoto) {
   const info = kitchen ? [h(i.weight || ""), kcalTotal(i)] : [i.volume ? h(i.volume.replace(/(\d)\s*мл/, "$1 мл")) : "", i.name_en && i.name_en !== i.name ? h(i.name_en) : ""];
   const line = info.filter(Boolean).join(" · ");
   const als = i.allergens.map(a => `<span class="nl-al">${h(m.titles[a])}</span>`).concat((i.allergens_other || []).map(a => `<span class="nl-al q">${h(a)}</span>`));
-  const tag = kitchen ? "button" : "div";
-  return `<${tag} class="nl-dish ${kitchen ? "tap" : ""}" ${kitchen ? `data-act="dish" data-k="${h(i.section + "|" + i.name)}"` : ""}>
-    ${i.photo ? `<img src="${h(photoSrc(i.photo, 240))}" alt="" width="72" height="72" decoding="async">` : kitchen && anyPhoto ? `<span class="nl-thumb">${nlSvg("menu")}</span>` : ""}
+  const tap = kitchen || !!i.photo, tag = kitchen ? "button" : "div";  // у бара внутри строки своя ссылка «Техкарта» — не button
+  return `<${tag} class="nl-dish ${tap ? "tap" : ""}" ${tap ? dishAttr(i, kitchen) + (kitchen ? "" : ' role="button" tabindex="0"') : ""}>
+    ${i.photo ? `<img src="${h(photoSrc(i.photo, 240))}" alt="" width="72" height="72" decoding="async">` : anyPhoto ? `<span class="nl-thumb">${nlSvg(kitchen ? "menu" : "cocktail")}</span>` : ""}
     <span class="nl-dtx"><span class="nl-nm"><b>${h(i.name)}${i.new ? '<span class="nl-new">new</span>' : ""}</b>${price ? `<span class="num">${price}</span>` : ""}</span>
       ${line ? `<span class="nl-meta">${line}</span>` : ""}${i.composition ? `<span class="nl-cmp">${h(i.composition)}</span>` : ""}
       ${als.length ? `<span class="nl-als">${als.join("")}${i.checked ? "" : '<span class="nl-al q">не проверено</span>'}</span>` : ""}
@@ -2603,25 +2608,33 @@ ACT.menuTk = async ds => {
 };
 ACT.menuMode = ds => { S.menuMode = ds.m; renderMenu(); };
 ACT.menuAl = (ds, el) => { S.alFilter.has(ds.c) ? S.alFilter.delete(ds.c) : S.alFilter.add(ds.c); if (!newLook()) el.classList.toggle("on"); drawMenu(); };
-ACT.dish = ds => push(() => renderDish(ds.k));
-function renderDish(k) {
-  const i = S.menu.kitchen.items.find(x => x.section + "|" + x.name === k);
-  if (!i) { view.innerHTML = empty("😕", "Блюдо пропало из меню"); return; }
+ACT.dish = ds => push(() => renderDish(ds.k, !!ds.bar));
+/** Карточка блюда кухни или (bar) позиции бара с фото. */
+function renderDish(k, bar) {
+  const i = (bar ? S.menu.bar : S.menu.kitchen.items).find(x => x.section + "|" + x.name === k);
+  if (!i) { view.innerHTML = empty("😕", bar ? "Позиция пропала из меню" : "Блюдо пропало из меню"); return; }
   setHead(i.name, i.section);
+  const price = i.price ? money(i.price) : bar && i.price_text ? i.price_text + " ₽" : "";
+  const sec = bar ? (S.menu.bar_sections || []).find(x => x.name === i.section) : null;
+  const volume = bar ? (i.volume || (sec && sec.volume) || "").replace(/(\d)\s*мл/, "$1 мл") : "";
+  const descr = bar ? (i.name_en && i.name_en !== i.name ? i.name_en : "") : i.description;
+  const text = x => bar ? h(x) : linkify(x, i.name);  // словарик есть только у кухни
+  const composition = bar && !i.composition && !i.composition_en ? "" : `<div class="card"><h2>Состав</h2><div>${i.composition ? text(i.composition) : "—"}</div>
+        ${i.composition_en ? `<div class="muted small" style="margin-top:6px">${h(i.composition_en)}</div>` : ""}
+        ${i.sauce ? `<h2 style="margin-top:12px">Соус</h2><div>${text(i.sauce)}</div>` : ""}</div>`;
   const row = (t, v) => v ? `<div class="stat"><span>${t}</span><span class="right">${h(v)}</span></div>` : "";
   if (newLook() && !wide()) {
     const outW = i.weight || (i.kbju && i.kbju.g ? i.kbju.g + " г" : ""), kc = i.calories || i.kbju ? kcalTotal(i) : "";
     const fact = (t, v) => v ? `<div><small>${t}</small><b class="num">${h(v)}</b></div>` : "";
-    const facts = fact("Цена", i.price ? money(i.price) : "") + fact("Выход", outW) + fact("Ккал", kc) + fact("Время", i.time);
+    const facts = fact("Цена", price) + fact(bar ? "Объём" : "Выход", bar ? volume : outW) + fact("Ккал", kc) + fact("Время", i.time);
     const via = Object.keys(i.allergens_via || {}).length ? '<p class="muted small" style="margin:6px 0 0">' + Object.entries(i.allergens_via).map(([c, n]) => h(S.menu.titles[c]) + ' — из «' + h(n.join('», «')) + '»').join('; ') + '</p>' : "";
     const als = (i.allergens || []).length || (i.allergens_other || []).length;
     view.innerHTML = `${i.photo ? `<img class="hero-photo" src="${h(photoSrc(i.photo, 1000))}" alt="${h(i.name)}">` : ""}
-      ${i.description ? `<div class="nl-ddesc">${h(i.description)}</div>` : ""}
+      ${descr ? `<div class="nl-ddesc">${h(descr)}</div>` : ""}
       ${facts ? `<div class="nl-facts">${facts}</div>` : ""}
       ${als ? `<div class="nl-warn"><div class="h">${nlSvg("alert")}Содержит</div>${alTags(i)}${via}</div>`
-        : `<div class="nl-okbox">${nlSvg("check")}<b>Аллергенов из списка нет</b>${i.checked ? "" : '<span class="muted small"> · не проверено</span>'}</div>`}
-      <div class="card"><h2>Состав</h2><div>${i.composition ? linkify(i.composition, i.name) : "—"}</div>
-        ${i.sauce ? `<h2 style="margin-top:12px">Соус</h2><div>${linkify(i.sauce, i.name)}</div>` : ""}</div>
+        : bar && !i.checked ? "" : `<div class="nl-okbox">${nlSvg("check")}<b>Аллергенов из списка нет</b>${i.checked ? "" : '<span class="muted small"> · не проверено</span>'}</div>`}
+      ${composition}
       ${(i.details || []).length ? `<div class="card">${i.details.map(x => `<h2 style="margin-top:8px">${h(x.label)}</h2><div>${h(x.value)}</div>`).join("")}</div>` : ""}
       ${i.kbju ? `<div class="card"><div class="stat"><span>Белки · жиры · углеводы</span><span class="right num">${g1(i.kbju.p)} · ${g1(i.kbju.f)} · ${g1(i.kbju.c)} г</span></div></div>` : ""}
       ${i.allergens_text ? `<div class="card">${row("Аллергены / диета", i.allergens_text)}</div>` : ""}
@@ -2630,15 +2643,14 @@ function renderDish(k) {
     return;
   }
   view.innerHTML = `${i.photo ? `<img class="hero-photo" src="${h(photoSrc(i.photo, 1000))}" alt="${h(i.name)}">` : ""}
-    <div class="card"><div class="row between" style="align-items:flex-start"><h3>${h(i.name)}</h3>${i.price ? `<b class="num" style="font-size:18px">${money(i.price)}</b>` : ""}</div>
-      ${i.description ? `<div style="margin-top:6px">${h(i.description)}</div>` : ""}
+    <div class="card"><div class="row between" style="align-items:flex-start"><h3>${h(i.name)}</h3>${price ? `<b class="num" style="font-size:18px">${h(price)}</b>` : ""}</div>
+      ${descr ? `<div style="margin-top:6px">${h(descr)}</div>` : ""}${volume ? `<div class="muted small" style="margin-top:4px">${h(volume)}</div>` : ""}
       ${venue() && i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:8px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
       ${alTags(i)}${Object.keys(i.allergens_via || {}).length ? '<div class="muted small" style="margin-top:4px">' + Object.entries(i.allergens_via).map(([c, n]) => h(S.menu.titles[c]) + ' — из «' + h(n.join('», «')) + '»').join('; ') + '</div>' : ''}</div>
-    <div class="card"><h2>Состав</h2><div>${i.composition ? linkify(i.composition, i.name) : "—"}</div>
-      ${i.sauce ? `<h2 style="margin-top:12px">Соус</h2><div>${linkify(i.sauce, i.name)}</div>` : ""}</div>
+    ${composition}
     ${(i.details || []).length ? `<div class="card">${i.details.map(x => `<h2 style="margin-top:8px">${h(x.label)}</h2><div>${h(x.value)}</div>`).join("")}</div>` : ""}
-    <div class="card">${row("Выход", i.weight || (i.kbju && i.kbju.g ? i.kbju.g + " г" : ""))}${i.calories || i.kbju ? `<div class="stat"><span>Калорийность, порция</span><span class="right">${kcalTotal(i)}</span></div>` : ""}
-      ${i.kbju ? `<div class="stat"><span>Белки · жиры · углеводы</span><span class="right num">${g1(i.kbju.p)} · ${g1(i.kbju.f)} · ${g1(i.kbju.c)} г</span></div>` : ""}${row("Время приготовления", i.time)}${row("Аллергены / диета", i.allergens_text)}</div>
+    ${bar ? "" : `<div class="card">${row("Выход", i.weight || (i.kbju && i.kbju.g ? i.kbju.g + " г" : ""))}${i.calories || i.kbju ? `<div class="stat"><span>Калорийность, порция</span><span class="right">${kcalTotal(i)}</span></div>` : ""}
+      ${i.kbju ? `<div class="stat"><span>Белки · жиры · углеводы</span><span class="right num">${g1(i.kbju.p)} · ${g1(i.kbju.f)} · ${g1(i.kbju.c)} г</span></div>` : ""}${row("Время приготовления", i.time)}${row("Аллергены / диета", i.allergens_text)}</div>`}
     ${i.notes && i.notes.length ? `<div class="card"><h2>Пояснения</h2>${i.notes.map(n => `<p class="small" style="margin:0 0 8px">${h(n)}</p>`).join("")}</div>` : ""}`;
 }
 
@@ -4087,12 +4099,58 @@ function renderBarMenuForm() {
     ${it ? fld("bmDesc", "Описание", v.desc, "Состав, объём порции", true) + fld("bmDescEn", "Описание ENG", v.desc_en, "", true) : ""}
     ${it ? '<div class="muted small" style="margin-top:8px">Нужна цена или описание — иначе таблица посчитает строку разделом.</div>' : ""}
     ${it ? bmTkField(v) : ""}
+    ${it && S.amEdit.photos ? bmPhotoBlock(b) : ""}
     <div class="row" style="margin-top:12px;gap:8px"><button class="btn" data-act="bmSave">Сохранить</button>
       ${it && f ? `<button class="btn ghost sm" data-act="bmMove" data-d="-1" ${f.i === 0 ? "disabled" : ""} aria-label="Выше">↑</button>
         <button class="btn ghost sm" data-act="bmMove" data-d="1" ${f.i === f.sc.items.length - 1 ? "disabled" : ""} aria-label="Ниже">↓</button>` : ""}</div>
     ${b.row && (it || b.empty) ? `<button class="btn danger" style="margin-top:10px" data-act="bmDel">Удалить${it ? " позицию" : " раздел"}</button>` : ""}
     ${b.row && !it && !b.empty ? '<div class="muted small" style="margin-top:10px">Удалить можно только пустой раздел — сначала перенеси или удали позиции.</div>' : ""}</div>`;
+  const fi = $("#bmFile");
+  if (fi) fi.addEventListener("change", bmUpload);
 }
+/** Блок «Фото» позиции бара — только когда сервер прислал photos (скрипт Google фото бара не умеет). */
+function bmPhotoBlock(b) {
+  const url = b.v.photo_url;
+  return `<label class="l">Фото</label>${url ? `<img src="${h(photoSrc(url, 1000))}" alt="" style="width:100%;max-height:240px;object-fit:cover;border-radius:12px">` : '<div class="muted small">Фото пока нет</div>'}`
+    + (b.row ? `<div class="row" style="gap:8px;margin-top:8px"><button class="btn ghost sm" data-act="bmPick">${url ? "Заменить" : "Загрузить фото"}</button>
+        ${url ? '<button class="btn ghost sm" data-act="bmNoPhoto">Убрать фото</button>' : ""}</div><input type="file" id="bmFile" accept="image/*" hidden>
+      <div class="muted small" style="margin-top:4px">Фото сожмётся до 1600 px и сразу попадёт в таблицу.</div>`
+      : '<div class="muted small" style="margin-top:6px">Сначала сохрани позицию — потом можно загрузить фото.</div>');
+}
+/** Набранное в форме позиции → S.bm.v (копия: в списке несохранённое не появится). */
+function bmCollect() {
+  const v = { ...S.bm.v };
+  [["bmName", "name"], ["bmEn", "name_en"], ["bmPrice", "price"], ["bmDesc", "desc"], ["bmDescEn", "desc_en"], ["bmTk", "tk"]].forEach(([id, k]) => {
+    const e = $("#" + id);
+    if (e) v[k] = e.value;
+  });
+  S.bm.v = v;
+}
+/** Отправить фото (или «убрать») и перерисовать форму, не теряя набранного. */
+async function bmPhotoSend(b, body, msg) {
+  const r = await api("admin_barmenu_photo", { row: b.row, was: b.was, ...body });
+  const onForm = S.bm === b && S.stack[S.stack.length - 1] === renderBarMenuForm;
+  if (onForm) bmCollect();
+  bmApply(r, msg);
+  const f = bmFind(b.row);
+  b.v = { ...b.v, photo_url: f ? f.it.photo_url : "" };
+  if (onForm) renderBarMenuForm();
+}
+ACT.bmPick = () => { const fi = $("#bmFile"); if (fi) fi.click(); };
+async function bmUpload(e) {
+  const file = e.target.files && e.target.files[0], b = S.bm;
+  if (!file) return;
+  toast("Сжимаю и загружаю…");
+  try { await bmPhotoSend(b, { data: await photoCompress(file) }, "Фото загружено"); }
+  catch (err) { toast(err.message); e.target.value = ""; }
+}
+ACT.bmNoPhoto = async (ds, el) => {
+  const b = S.bm;
+  if (!(await confirmBox(`Убрать фото у «${b.was}»?`))) return;
+  el.disabled = true;
+  try { await bmPhotoSend(b, { remove: true }, "Фото убрано"); }
+  catch (e) { toast(e.message); el.disabled = false; }
+};
 /** Поле «Техкарта»: выбор рецепта; пусто — связь подберётся по названию (серым «авто»), в таблицу она не пишется. */
 function bmTkField(v) {
   const list = (S.amEdit && S.amEdit.tk_list) || [];
@@ -4328,8 +4386,8 @@ ACT.kiMove = async (ds, el) => {
   renderKitchenForm();
 };
 ACT.kiPick = () => { const fi = $("#kiFile"); if (fi) fi.click(); };
-/** Фото с телефона → jpeg до 1600 px по длинной стороне, качество 0.85; возвращает base64 без приставки. */
-function kiCompress(file) {
+/** Фото с телефона (меню бара и кухни) → jpeg до 1600 px по длинной стороне, качество 0.85; возвращает base64 без приставки. */
+function photoCompress(file) {
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
@@ -4349,7 +4407,7 @@ async function kiUpload(e) {
   if (!file) return;
   toast("Сжимаю и загружаю…");
   try {
-    const data = await kiCompress(file);
+    const data = await photoCompress(file);
     kiCollect();  // набранное не теряем
     const r = await api("admin_kitchen_photo", { sheet: b.sheet, row: b.row, was: b.was, name: b.was, data });
     kiApply(r, "Фото загружено");
@@ -5605,7 +5663,7 @@ function photoSrc(url, w) {
 const preloaded = new Set();
 /** Превью меню грузим заранее в фоне — к моменту открытия «Кухни» они уже в кэше. */
 function preloadPhotos(menu) {
-  const list = ((menu && menu.kitchen && menu.kitchen.items) || []).filter(i => i.photo).map(i => photoSrc(i.photo, 240));
+  const list = [...((menu && menu.kitchen && menu.kitchen.items) || []), ...((menu && menu.bar) || [])].filter(i => i.photo).map(i => photoSrc(i.photo, 240));
   list.forEach(src => { if (preloaded.has(src)) return; preloaded.add(src); const im = new Image(); im.decoding = "async"; im.src = src; });
 }
 
