@@ -1169,3 +1169,29 @@ div.fl-tx { cursor: default; }
 .nl-sh { display: inline-block; font-size: 13px; line-height: 1.2; font-weight: 600; padding: 5px 8px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 12%, var(--card2)); color: color-mix(in srgb, var(--accent) 80%, var(--text)); font-variant-numeric: tabular-nums; }
 .nl-wkt tr.me .nl-sh { background: var(--accent); color: var(--accent-text); }
 .nl-no { color: var(--hint); opacity: .5; }
+
+/* ===== единая карточка коктейля и «Из техкарт» (только при feat.cards) ===== */
+.tk-st { display: block; font-size: 13px; font-weight: 600; }
+.tk-st.on { color: var(--ok); }
+.tk-st.off { color: var(--warn); }
+.tk-filter button { min-height: 44px; }
+.btn.cf-btn { min-height: 44px; margin-top: 8px; }
+.cf input.f, .cf select.f, .cf textarea.f { width: 100%; min-height: 44px; font-size: 16px; }
+.cf-sum { min-height: 44px; line-height: 44px; cursor: pointer; color: var(--link); font-weight: 600; }
+.tke-sw { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.tke-sw small { display: block; font-size: 13px; }
+.tke-img { width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; display: block; }
+.t2m-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.t2m-row + .t2m-row { border-top: 1px solid var(--line); }
+.t2m-ck { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
+.t2m-ck input { width: 24px; height: 24px; flex: none; margin: 0; accent-color: var(--accent); }
+.t2m-ck span { min-width: 0; overflow-wrap: anywhere; }
+.t2m-ck b { display: block; font-weight: 600; }
+.t2m-ck small { display: block; font-size: 13px; color: var(--hint); }
+.cf input.f.t2m-p { width: 104px; flex: none; text-align: right; scroll-margin-bottom: 200px; }
+.cf input.f.t2m-p.need { box-shadow: 0 0 0 2px var(--warn); }
+/* кнопка «Добавить» всегда на виду: над нижними вкладками (и над клавиатурой — app.js, t2mKb) */
+.t2m-bar { position: sticky; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 4; background: var(--bg); padding: 8px 0; text-align: center; }
+.t2m-bar .btn { margin-top: 6px; min-height: 48px; width: 100%; }
+:root[data-look="new"]:not([data-web]) .t2m-bar { bottom: calc(84px + env(safe-area-inset-bottom)); }
+@media (min-width: 900px) { :root[data-web] .t2m-bar { bottom: 0; } }
