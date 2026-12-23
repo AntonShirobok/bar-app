@@ -582,6 +582,7 @@ const modOn = k => cfg().modules[k] === true;
 const canFlow = () => modOn("shiftflow") && (S.me.is_owner || canEd("edit_flow"));
 
 /** Дни недели и общие отметки шага — только сервер, приславший feat.flow_days (скрипт Google их не хранит). */
+const glossOn = () => feat().gloss === true;  // сноски правятся в приложении, раздела «Соусы» в меню нет — только на общем сервере
 const flDays = () => feat().flow_days === true;
 const FL_WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 
@@ -2990,7 +2991,9 @@ function drawMenuEd() {
   const nAdd = S.menuMode !== "kitchen" && mod("tk") && S.tk ? tkAddable(tkMenuMap() || new Map()).length : 0;
   view.innerHTML = mEdSeg() + `<input class="search" id="mq" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off" value="${h(S.menuQ || "")}">
     ${nAdd ? `<button class="btn ghost cf-btn" data-act="t2mOpen">Добавить из техкарт · ${nAdd}</button>` : ""}<div id="mEdList"></div>
-    <button class="btn ghost cf-btn" data-act="${S.menuMode === "kitchen" ? 'kiSec" data-sheet="' : 'bmSec" data-row="0'}">＋ Раздел</button>`;
+    <button class="btn ghost cf-btn" data-act="${S.menuMode === "kitchen" ? 'kiSec" data-sheet="' : 'bmSec" data-row="0'}">＋ Раздел</button>
+    ${S.menuMode === "kitchen" && glossOn() ? `<button class="btn ghost cf-btn" data-act="glList">Сноски к составу · ${(S.amKit.glossary_names || []).length}</button>` : ""}`;
+  view.style.removeProperty("--mfold");
   $("#mq").addEventListener("input", e => { S.menuQ = e.target.value; drawMenuEdList(); });
   drawMenuEdList();
 }
@@ -3000,15 +3003,16 @@ function drawMenuEdList() {
   const html = secs.map(({ sc, title, sk, price }, n) => {
     const list = sc.items.filter(i => !q || norm(i.name).includes(q)), secOn = !hid.s[sk];
     if (q && !list.length) return "";
-    return `<div class="med-h"><h2>${h(title)}</h2>${sc.items.length ? eye("s", sk, secOn, "раздел «" + title + "»") : ""}
+    const open = secs.length === 1 || !sc.items.length || mFoldOpen(title);
+    return `<section class="fold"><div class="med-h">${mFoldHead(title, sc.items.length, open)}${sc.items.length ? eye("s", sk, secOn, "раздел «" + title + "»") : ""}
         <button class="med-eye" data-act="${kit ? "kiSec" : "bmSec"}" data-sheet="${h(sc.sheet || "")}" data-row="${sc.row || ""}" aria-label="Раздел «${h(title)}»: название">${nlSvg("pencil")}</button></div>
-      <div class="med-list">${list.map(i => {
+      ${open ? `<div class="med-list">${list.map(i => {
         const on = !hid.i[sk + "|" + i.name], see = secOn && on && i.show !== false;
         const why = i.show === false ? "скрыто в таблице" : !secOn ? "раздел спрятан" : on ? "" : "спрятано из меню";
         return `<div class="med-row ${see ? "" : "dim"}">${eye("i", sk + "|" + i.name, on, i.name)}
           <button class="med-n" data-act="${kit ? "kiItem" : "bmItem"}" data-row="${i.row}" data-sec="${sc.row || ""}" data-sheet="${h(sc.sheet || "")}" data-sk="${h(sk)}"><b>${h(i.name)}</b>${why ? `<small>${why}</small>` : ""}</button>
           ${price ? `<input class="f num med-p" inputmode="${/[^\d.,\s]/.test(String(i.price ?? "")) ? "text" : "decimal"}" maxlength="40" autocomplete="off" placeholder="цена" aria-label="Цена: ${h(i.name)}" data-s="${n}" data-row="${i.row}" value="${h(i.price ?? "")}">` : ""}</div>`; }).join("")}
-        ${q ? "" : `<button class="med-add" data-act="${kit ? "kiItem" : "bmItem"}" data-row="0" data-sec="${sc.row || ""}" data-sheet="${h(sc.sheet || "")}" data-sk="${h(sk)}">＋ Добавить в «${h(title)}»</button>`}</div>`;
+        ${q ? "" : `<button class="med-add" data-act="${kit ? "kiItem" : "bmItem"}" data-row="0" data-sec="${sc.row || ""}" data-sheet="${h(sc.sheet || "")}" data-sk="${h(sk)}">＋ Добавить в «${h(title)}»</button>`}</div>` : ""}</section>`;
   }).join("");
   const box = $("#mEdList");
   box.innerHTML = html || `<div class="card">${empty("🔍", q ? "Ничего не нашлось" : "Меню пока пустое — добавь раздел")}</div>`;
@@ -3068,7 +3072,7 @@ function kcal(v) { return kcalTotal({ calories: v }); }
 function menuItems() {
   const m = S.menu, q = norm(S.menuQ || "");
   return (S.menuMode === "kitchen" ? m.kitchen.items : m.bar)
-    .filter(i => (!q || norm(i.name + " " + (i.name_en || "") + " " + i.composition + " " + (i.sauce || "")).includes(q)) && ![...S.alFilter].some(c => i.allergens.includes(c)));
+    .filter(i => !(i.glossary && glossOn()) && (!q || norm(i.name + " " + (i.name_en || "") + " " + i.composition + " " + (i.sauce || "")).includes(q)) && ![...S.alFilter].some(c => i.allergens.includes(c)));
 }
 function alTags(i) {
   const m = S.menu;
@@ -3164,10 +3168,22 @@ function nlDrawMenu() {
   box.innerHTML = order.map(([g, list], k) => {
     const x = meta[g] || {}, anyPhoto = list.some(i => i.photo);
     const sub = [x.note, x.volume ? `цена за ${x.volume.replace(/(\d)\s*мл/, "$1 мл")}` : ""].filter(Boolean).join(" · ");
+    const rows = () => `<div class="nl-list">${list.map(i => nlDish(i, kitchen, anyPhoto)).join("")}</div>`;
+    if (cards()) {
+      const open = order.length === 1 || mFoldOpen(g);
+      return `<section class="nl-msec fold" id="nlsec${k}">${mFoldHead(g, list.length, open, sub)}${open ? rows() : ""}</section>`;
+    }
     return `<section class="nl-msec" id="nlsec${k}"><div class="nl-msec-h"><h2>${h(g)}</h2>${sub ? `<span>${h(sub)}</span>` : ""}</div>
-      <div class="nl-list">${list.map(i => nlDish(i, kitchen, anyPhoto)).join("")}</div></section>`;
+      ${rows()}</section>`;
   }).join("");
+  mFoldTop();
 }
+/** Разделы меню свёрнуты, нажатие на заголовок открывает; при поиске и фильтре открыты все найденные. Открытые помним, пока открыто приложение. */
+const mFoldKey = g => S.menuMode + "|" + g;
+const mFoldOpen = g => !!(S.menuQ || "").trim() || (!S.mEd && S.alFilter.size > 0) || !!(S.menuOpen && S.menuOpen.has(mFoldKey(g)));
+const mFoldHead = (g, n, open, sub) => `<h2 class="mfold ${open ? "open" : ""}"><button data-act="menuSec" data-k="${h(mFoldKey(g))}" aria-expanded="${open}"><b>${h(g)}</b>${sub ? `<span>${h(sub)}</span>` : ""}<small class="num">${n}</small><i class="acc-c" aria-hidden="true"></i></button></h2>`;
+/** Заголовок открытого раздела держится под поиском — свернуть можно с любого места списка. */
+function mFoldTop() { const st = $("#nlMenu"); view.style.setProperty("--mfold", (st ? st.offsetHeight : 0) + "px"); }
 function nlDish(i, kitchen, anyPhoto) {
   const m = S.menu, price = i.price ? money(i.price) : i.price_text ? h(i.price_text) + " ₽" : "";
   const info = kitchen ? [h(i.weight || ""), kcalTotal(i)] : [i.volume ? h(i.volume.replace(/(\d)\s*мл/, "$1 мл")) : "", i.name_en && i.name_en !== i.name ? h(i.name_en) : ""];
@@ -3185,8 +3201,10 @@ function nlDish(i, kitchen, anyPhoto) {
 ACT.nlAlOpen = () => { S.alOpen = !S.alOpen; haptic(); nlDrawMenu(); };
 ACT.nlMenuReset = () => { S.menuQ = ""; S.alFilter.clear(); const q = $("#mq"); if (q) q.value = ""; nlDrawMenu(); };
 ACT.nlSec = ds => {
-  const el = $("#nlsec" + ds.i), st = $("#nlMenu");
+  let el = $("#nlsec" + ds.i);
+  const st = $("#nlMenu"), fold = el && el.querySelector(".mfold:not(.open) button");
   if (!el) return;
+  if (fold) { (S.menuOpen = S.menuOpen || new Set()).add(fold.dataset.k); nlDrawMenu(); el = $("#nlsec" + ds.i); }
   const y = el.getBoundingClientRect().top + window.scrollY - (st ? st.offsetHeight : 0) - 8;
   window.scrollTo({ top: y, behavior: "smooth" });
 };
@@ -3194,7 +3212,15 @@ ACT.menuSec = ds => {
   S.menuOpen = S.menuOpen || new Set();
   if (S.menuOpen.has(ds.k)) S.menuOpen.delete(ds.k); else S.menuOpen.add(ds.k);
   haptic();
-  drawMenu();
+  if (!cards() || !view.querySelector(".mfold")) return drawMenu();
+  const find = () => [...view.querySelectorAll(".mfold button")].find(b => b.dataset.k === ds.k);
+  if (S.mEd) drawMenuEdList(); else nlDrawMenu();
+  const b = find();
+  if (!b) return;
+  b.focus({ preventScroll: true });
+  // свернули из середины длинного списка — остаёмся у этого раздела, а не улетаем вниз
+  const st = $("#nlMenu"), y = b.closest("section").getBoundingClientRect().top - (st ? st.offsetHeight : 0);
+  if (y < 0) window.scrollTo(0, Math.max(0, window.scrollY + y - 8));
 };
 /** Бармену: из меню — в карточку рецепта на экране техкарт. */
 ACT.menuTk = async ds => {
@@ -5029,6 +5055,81 @@ function photoCompress(file) {
     img.src = url;
   });
 }
+// ---------- сноски: слова в составе, по нажатию — окно с расшифровкой ----------
+ACT.glList = () => push(renderGloss);
+async function renderGloss() {
+  setHead("Сноски", "меню кухни");
+  if (!S.gl) loading(); else drawGloss();
+  const nav = S.nav;
+  try { S.gl = await api("admin_gloss"); } catch (e) { if (nav === S.nav && !(S.gl && S.gl.items)) fail(e); return; }
+  if (nav === S.nav) drawGloss();
+}
+function drawGloss() {
+  const it = S.gl.items;
+  view.innerHTML = `<p class="muted" style="margin:4px 6px 12px">Если название сноски есть в составе блюда, оно подчёркнуто. Нажал — открылось окно с составом и аллергенами.</p>
+    <div class="med-list">${it.map(i => `<div class="med-row"><button class="med-n gl-n" data-act="glItem" data-row="${i.row}"><b>${h(i.name)}</b>
+        <small>${i.dishes.length ? h(i.dishes.join(", ")) : "пока не встречается в блюдах"}${i.composition || i.desc ? "" : " · не заполнена"}</small></button></div>`).join("")}
+      <button class="med-add" data-act="glItem" data-row="0">＋ Новая сноска</button></div>`;
+}
+function glOpen(i) {
+  S.gi = { row: i ? i.row : 0, was: i ? i.name : "", v: i ? { ...i, allergens: { ...i.allergens } } : { name: "", aliases: "", composition: "", desc: "", allergens: {}, allergens_other: "" } };
+  push(renderGlossForm);
+}
+ACT.glItem = ds => {
+  const row = Number(ds.row), i = row ? S.gl.items.find(x => x.row === row) : null;
+  if (row && !i) return toast("Сноски изменились — обнови экран");
+  glOpen(i);
+};
+/** «Изменить» прямо в окне сноски. */
+async function glEdit(name) {
+  closeGloss();
+  const nav = S.nav;
+  try { S.gl = await api("admin_gloss"); } catch (e) { return toast(e.message); }
+  if (nav !== S.nav) return;
+  const i = S.gl.items.find(x => x.name === name);
+  if (i) glOpen(i); else toast("Сноски изменились — обнови экран");
+}
+function renderGlossForm() {
+  const b = S.gi, v = b.v, t = S.gl.allergen_titles;
+  setHead(b.row ? "Сноска" : "Новая сноска", "меню кухни");
+  view.innerHTML = `<div class="card">
+      <label class="l" for="gl_name">Название — как написано в составе</label><input class="f" id="gl_name" maxlength="120" autocomplete="off" placeholder="Например, Соус цезарь" value="${h(v.name)}">
+      <label class="l" for="gl_aliases">Другие написания, через запятую</label><input class="f" id="gl_aliases" maxlength="300" autocomplete="off" placeholder="соусом цезарь, заправка цезарь" value="${h(v.aliases)}">
+      <label class="l" for="gl_composition">Состав</label><textarea class="f" id="gl_composition" rows="3" maxlength="1000" placeholder="Ингредиенты через запятую">${h(v.composition)}</textarea>
+      <label class="l" for="gl_desc">Пояснение</label><textarea class="f" id="gl_desc" rows="2" maxlength="500" placeholder="Необязательно: вкус, что ответить гостю">${h(v.desc)}</textarea></div>
+    <div class="card"><h2>Аллергены</h2><div class="nl-wrap">${S.gl.allergen_codes.map(c => `<button class="chip ${v.allergens[c] ? "on" : ""}" data-act="glAl" data-c="${c}" aria-pressed="${!!v.allergens[c]}">${h(t[c] || c)}</button>`).join("")}</div>
+      <label class="l" for="gl_allergens_other">Другое</label><input class="f" id="gl_allergens_other" maxlength="200" autocomplete="off" placeholder="Через запятую" value="${h(v.allergens_other)}"></div>
+    ${b.row ? `<p class="muted small" style="margin:0 6px 12px">${v.dishes.length ? "Встречается в блюдах: " + h(v.dishes.join(", ")) : "Пока не встречается ни в одном блюде: проверь, что название написано так же, как в составе."}</p>` : ""}
+    <button class="btn" data-act="glSave">Сохранить</button>
+    ${b.row ? '<button class="btn danger" style="margin-top:10px" data-act="glDel">Удалить сноску</button>' : ""}`;
+}
+ACT.glAl = (ds, el) => { const a = S.gi.v.allergens; if (a[ds.c]) delete a[ds.c]; else a[ds.c] = true; el.classList.toggle("on", !!a[ds.c]); el.setAttribute("aria-pressed", !!a[ds.c]); haptic(); };
+function glDone(r, msg) {
+  S.gl = r;
+  if (S.amKit) S.amKit.glossary_names = r.items.map(i => i.name);
+  LS.set("menu", null); rdDrop("menu", "admin_menu", "admin_kitchen", "allergens");
+  toast(msg);
+}
+/** После сохранения — туда, откуда открыли; карточке блюда и меню нужно свежее меню. */
+async function glBack() {
+  const nav = S.nav;
+  try { S.menu = await rd("menu", {}, { key: "menu", ttl: 0 }); } catch (e) {}
+  if (nav === S.nav) back();
+}
+ACT.glSave = async (ds, el) => {
+  const b = S.gi, body = {};
+  ["name", "aliases", "composition", "desc", "allergens_other"].forEach(k => (body[k] = b.v[k] = $("#gl_" + k).value));
+  if (!body.name.trim()) return toast("Впиши название");
+  body.allergens = b.v.allergens;
+  const r = await kiCall("admin_gloss_save", { ...body, ...(b.row ? { op: "update", row: b.row, was: b.was } : { op: "add" }) }, el);
+  if (r) { glDone(r, "Сохранено"); await glBack(); }
+};
+ACT.glDel = async (ds, el) => {
+  const b = S.gi;
+  if (!(await confirmBox(`Удалить сноску «${b.was}»? Блюда не изменятся, пропадёт только расшифровка.`))) return;
+  const r = await kiCall("admin_gloss_save", { op: "delete", row: b.row, was: b.was }, el);
+  if (r) { glDone(r, "Удалено"); await glBack(); }
+};
 async function kiUpload(e) {
   const file = e.target.files && e.target.files[0], b = S.ki;
   if (!file) return;
@@ -6265,6 +6366,8 @@ function openGloss(i) {
     sh.addEventListener("click", ev => {
       const a = ev.target.closest("[data-gi]");
       if (a) { haptic(); openGloss(Number(a.dataset.gi)); return; }
+      const ed = ev.target.closest("[data-gle]");
+      if (ed) { haptic(); glEdit(ed.dataset.gle); return; }
       if (ev.target === sh || ev.target.closest(".sheet-x")) closeGloss();
     });
   }
@@ -6275,7 +6378,8 @@ function openGloss(i) {
     ${e.description ? `<div style="margin-top:6px">${h(e.description)}</div>` : ""}
     ${e.composition ? `<div style="margin-top:6px">${e.description ? "<b>Состав:</b> " : ""}${linkify(e.composition, e.name)}</div>`
       : (e.description ? "" : '<div class="muted" style="margin-top:6px">Состав не заполнен</div>')}
-    ${tags ? `<div class="tags" style="margin-top:10px">${tags}</div>` : ""}</div>`;
+    ${tags ? `<div class="tags" style="margin-top:10px">${tags}</div>` : ""}
+    ${glossOn() && menuEd() ? `<button class="btn ghost sm" style="margin-top:12px" data-gle="${h(e.name)}">Изменить сноску</button>` : ""}</div>`;
   requestAnimationFrame(() => sh.classList.add("on"));
 }
 function closeGloss() { const sh = $("#sheet"); if (sh) sh.classList.remove("on"); }
