@@ -5607,8 +5607,9 @@ function renderAdminData() {
 // ---------- «Права»: таблица ролей × права (только владелец; у заведений) ----------
 ACT.stPerms = () => push(renderAdminPerms);
 async function renderAdminPerms() {
-  setHead("Права", "по ролям");
+  setHead("Права", cards() ? "по ролям и отдельным людям" : "по ролям");
   loading();
+  if (cards()) try { S.adm = await rd("admin_overview", {}, { key: "adm", ttl: 0 }); } catch (e) {}
   try { S.pm = await rd("admin_perms", {}, { live: true, ok: () => !S.pmPend }); } catch (e) { return fail(e); }
   drawAdminPerms();
 }
@@ -5618,12 +5619,67 @@ function drawAdminPerms() {
   const table = `<div class="card pm-wide"><div class="pm-scroll"><table class="t pm-t"><tr><th rowspan="2">Роль</th>${groups.map(g => `<th class="pm-g" colspan="${g.keys.length}">${h(g.title)}</th>`).join("")}</tr>
     <tr>${groups.flatMap(g => g.keys).map(k => `<th class="pm-k">${h(k.title)}</th>`).join("")}</tr>
     ${pm.roles.map(r => `<tr><td><b>${h(r)}</b></td>${groups.flatMap(g => g.keys).map(k => `<td class="pm-c">${sw(r, k.key)}</td>`).join("")}</tr>`).join("")}</table></div></div>`;
-  const cards = `<div class="pm-cards">${pm.roles.map(r => `<div class="card"><h2>${h(r)}</h2>${groups.map(g => `<div class="mgroup">${h(g.title)}</div>
+  const roleCards = `<div class="pm-cards">${pm.roles.map(r => `<div class="card"><h2>${h(r)}</h2>${groups.map(g => `<div class="mgroup">${h(g.title)}</div>
     <div class="list" style="margin:0">${g.keys.map(k => `<div class="item"><div class="grow t">${h(k.title)}</div>${sw(r, k.key)}</div>`).join("")}</div>`).join("")}</div>`).join("")}</div>`;
-  view.innerHTML = `<div class="muted small" style="margin:0 4px 10px">«Видит» — что открывается роли в приложении. «Может править» — какие экраны админки роль получает в «Ещё → Управление». Деньги, настройки и права остаются только у владельца. Исключения для одного человека — в его карточке.</div>${table}${cards}${guestPermsCard()}`;
+  view.innerHTML = `<div class="muted small" style="margin:0 4px 10px">«Видит» — что открывается роли в приложении. «Может править» — какие экраны админки роль получает в «Ещё → Управление». Деньги, настройки и права остаются только у владельца. ${cards() ? "" : "Исключения для одного человека — в его карточке."}</div>${pmPeopleCard()}${cards() ? '<h2 class="pm-h">Права ролей</h2>' : ""}${table}${roleCards}${guestPermsCard()}`;
   view.querySelectorAll("input[data-pmr]").forEach(inp => inp.addEventListener("change", () => pmSetRole(inp.dataset.pmr, inp.dataset.pmk, inp.checked)));
   view.querySelectorAll("input[data-pmg]").forEach(inp => inp.addEventListener("change", () => pmSetGuest(inp.dataset.pmg, inp.dataset.pmk, inp.checked)));
 }
+/** Кому из сотрудников можно выдать личные права: пущен, не владелец, не гость, не уволен. */
+const pmStaff = () => ((S.adm && S.adm.users) || []).filter(u => u.status === "approved" && !u.owner && !u.fired && !isGuestRoleName(u.role))
+  .sort((a, b) => (pmDiff(b).length > 0) - (pmDiff(a).length > 0) || String(a.name).localeCompare(String(b.name), "ru"));
+/** Личные отличия человека от его роли: [{k, on}]. Совпадающее с ролью не показываем. */
+function pmDiff(u) {
+  const base = S.pm.table[u.role] || {}, ov = S.pm.users[String(u.id)] || {};
+  return S.pm.keys.filter(k => k.key in ov && ov[k.key] !== !!base[k.key]).map(k => ({ k, on: ov[k.key] }));
+}
+/** «Меню бара и кухни» → «правит меню бара и кухни»: в двух группах есть права с одинаковым названием. */
+const pmName = k => (k.group === "edit" ? "правка: " : "") + k.title.replace(/\s*\(.*\)$/, "").toLowerCase();
+const pmDiffText = d => d.map(x => (x.on ? "＋ " : "− ") + pmName(x.k)).join(" · ");
+function pmPeopleCard() {
+  if (!cards()) return "";
+  const list = pmStaff();
+  return `<div class="card pm-ppl"><h2>Отдельным людям</h2><div class="muted small" style="margin-bottom:6px">Нажми на человека, чтобы дать или убрать права только ему. Роль при этом не меняется.</div>
+    ${list.length ? list.map(u => { const d = pmDiff(u);
+      return `<button class="pm-p" data-act="pmPerson" data-id="${u.id}"><span class="grow"><b>${h(u.name || "Без имени")}</b><small>${h(u.role || "роль не назначена")}${d.length ? "" : " · права как у роли"}</small>${d.length ? `<small class="pm-d">${h(pmDiffText(d))}</small>` : ""}</span><span class="acc-c" aria-hidden="true"></span></button>`; }).join("")
+      : '<div class="muted">Здесь появятся сотрудники, когда ты пустишь их в приложение.</div>'}</div>`;
+}
+ACT.pmPerson = ds => { const id = Number(ds.id); push(() => renderPmPerson(id)); };
+/** Права одного человека: переключатель показывает, что доступно на деле; отличие от роли подписано. */
+async function renderPmPerson(id) {
+  setHead("Права человека");
+  if (!S.pm || !S.adm) { loading(); try { [S.pm, S.adm] = await Promise.all([rd("admin_perms"), rd("admin_overview", {}, { key: "adm" })]); } catch (e) { return fail(e); } }
+  S.pmPid = id;
+  drawPmPerson();
+}
+function drawPmPerson() {
+  const pm = S.pm, u = S.adm.users.find(x => x.id === S.pmPid);
+  if (!u) { view.innerHTML = empty("😕", "Человек не найден"); return; }
+  setHead(u.name || "Без имени", u.role ? `права · роль «${u.role}»` : "права · роль не назначена");
+  const base = pm.table[u.role] || {}, ov = pm.users[String(u.id)] || {}, d = pmDiff(u);
+  view.innerHTML = `<p class="muted" style="margin:4px 6px 12px">Переключатели действуют только на этого человека и сохраняются сразу. Он увидит изменения, когда откроет приложение заново.</p>
+    ${pm.groups.map(g => { const ks = pm.keys.filter(k => k.group === g.key); return ks.length ? `<div class="card"><h2>${h(g.title)}</h2>${ks.map(k => {
+      const own = d.some(x => x.k.key === k.key), on = k.key in ov ? ov[k.key] : !!base[k.key];
+      return `<label class="pm-row"><span class="grow"><b>${h(k.title)}</b>${own ? `<small class="pm-d">лично · у роли ${base[k.key] ? "есть" : "нет"}</small>` : ""}</span><span class="switch"><input type="checkbox" data-pmp="${k.key}" ${on ? "checked" : ""}><span></span></span></label>`; }).join("")}</div>` : ""; }).join("")}
+    <p class="muted small" style="margin:0 6px 12px">Деньги, настройки бара и сами права остаются только у владельца.</p>
+    ${Object.keys(ov).length ? '<button class="btn ghost" data-act="pmReset">Вернуть как у роли</button>' : ""}`;
+  view.querySelectorAll("input[data-pmp]").forEach(i => i.addEventListener("change", async () => {
+    const key = i.dataset.pmp;
+    haptic();
+    // совпало с ролью — личное право не нужно: дальше человек снова живёт по роли
+    await pmUserSet(u.id, key, i.checked === !!base[key] ? null : i.checked, () => { const y = window.scrollY; drawPmPerson(); window.scrollTo(0, y); const e = view.querySelector(`input[data-pmp="${key}"]`); if (e) e.focus({ preventScroll: true }); }, () => S.pmPid === u.id && !!view.querySelector("input[data-pmp]"));
+  }));
+}
+ACT.pmReset = async (ds, el) => {
+  const id = S.pmPid, u = S.adm.users.find(x => x.id === id), ov = S.pm.users[String(id)] || {};
+  if (!(await confirmBox(`Вернуть «${(u && u.name) || ""}» права роли? Личные отличия пропадут.`))) return;
+  el.disabled = true;
+  try {
+    for (const key of Object.keys(ov)) S.pm = await api("admin_perms_save", { user_id: id, key, value: null });
+    rdPut("admin_perms", {}, S.pm); toast("Права как у роли");
+  } catch (e) { rdDrop("admin_perms"); toast(e.message); }
+  if (S.pmPid === id && view.querySelector("input[data-pmp]")) drawPmPerson();
+};
 /** Блок «Гости»: что видит «Гость» (вход без одобрения) и «ВИП-гость». Служебное гостям не открывается никакой галочкой. */
 function guestPermsCard() {
   const g = S.pm.guests;
@@ -5714,7 +5770,7 @@ function drawAdminSettings() {
     ${d.can_look ? `<button class="btn ghost" data-act="stLook">🎨 Оформить таблицы заново</button><div class="muted small" style="margin-top:6px">Цвета, подсказки в заголовках и лист «Как заполнять». Данные не меняются.</div>` : ""}</div>` : "";
   const warn = d.warnings && d.warnings.length ? `<div class="card"><h2>Проверьте</h2>${d.warnings.map(w => `<div class="small">⚠️ ${h(w)}</div>`).join("")}</div>` : "";
   const perms = d.perms ? `<div class="card" style="padding:0"><div class="item tap chev" data-act="stPerms"><div class="grow"><div class="t">🔑 Права</div>
-    <div class="s">Что видит и что может править каждая роль</div></div></div></div>` : "";
+    <div class="s">${cards() ? "Кто что видит и может править: роли и отдельные люди" : "Что видит и что может править каждая роль"}</div></div></div></div>` : "";
   const sb = S.stBot, bot = sb && sb.bot;
   const botState = { ok: "работает", conflict: "токен ещё опрашивает другой процесс — остановите бота на старом месте", error: "нет связи с Telegram", unauthorized: "токен отозван", starting: "запускается", stopped: "остановлен" };
   const botCard = sb ? `<div class="card"><h2>Свой бот</h2>
@@ -6079,6 +6135,7 @@ function drawAdminUser(p) {
   const hint = (c, s) => !c && s ? ' <span class="tag warn">подсказка</span>' : "";
   const status = u.fired ? `уволен · последняя смена ${h(human(u.fired))}` : u.owner ? "владелец" : ({ approved: "есть доступ", pending: "ждёт разрешения", rejected: "доступ закрыт" }[u.status] || "гостевой вход, без доступа") + (u.no_tg ? " · без Telegram" : "");
   const nlp = newLook() && !wide();
+  const permsBox = S.me.is_owner && !u.owner && !u.fired && u.status === "approved" && !isGuestRoleName(u.role) ? '<div id="uPerms"></div>' : "";
   view.innerHTML = (nlp ? `<div class="card nl-pf"><span class="nl-av xl">${h(initials(u.name))}</span><div class="nl-pn"><b>${h(u.name || "Без имени")}</b>${u.role && !isGuestRoleName(u.role) ? `<span class="nl-tag">${h(u.role)}</span>` : ""}</div>
     <div class="muted small">${u.username ? "@" + h(u.username) + " · " : ""}${status}</div></div>`
     : `<div class="card row" style="gap:12px"><div class="ava big">${h(initials(u.name))}</div>
@@ -6090,6 +6147,7 @@ function drawAdminUser(p) {
       ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Закрыть доступ</button>${canFire(u) ? `<button class="btn ghost fire" data-act="aFire" data-id="${u.id}">Уволить</button>` : ""}`
       : `<button class="btn" data-act="aUser" data-id="${u.id}" data-ok="1">${u.status === "pending" ? "Пустить" : isVisitorRow(u) ? (cfg().guest_role === "ВИП-гость" ? "Сделать ВИП-гостем" : `Сделать: ${h(cfg().guest_role)}`) : "Открыть доступ"}</button>
          ${u.status === "pending" ? `<button class="btn danger" data-act="aUser" data-id="${u.id}" data-ok="0">Отклонить</button>` : ""}`}</div>`}
+    ${cards() ? permsBox : ""}
     <div class="card">
       <label class="l" style="margin-top:0">Роль${hint(u.role && !isGuestRoleName(u.role) ? u.role : "", sg.role)}</label>
       <select class="f" id="uRole"><option value="">— не назначена —</option>${p.roles.map(r => `<option ${r === rl ? "selected" : ""}>${h(r)}</option>`).join("")}</select>
@@ -6111,7 +6169,7 @@ function drawAdminUser(p) {
       <div class="muted small"><span class="tag ${u.has_password ? "ok" : "warn"}">${u.has_password ? "задан" : "не задан"}</span> ${u.has_password ? "Сброс удалит пароль и закроет все входы человека в браузере." : "Входит по коду из письма."}</div></div>
       ${u.has_password ? `<button class="btn sm danger" data-act="aPassReset" data-id="${u.id}">Сбросить пароль</button>` : ""}</div>` : ""}
     ${S.me.is_owner ? tsCard(p, u) : ""}
-    ${S.me.is_owner && !u.owner && !u.fired && u.status === "approved" && !isGuestRoleName(u.role) ? '<div id="uPerms"></div>' : ""}`;
+    ${cards() ? "" : permsBox}`;
   if ($("#uPerms")) loadUserPerms(u);
 }
 /** «Уволить» — только заведениям (feat.venue: у Bus увольнения нет, график и ставки правятся в таблице) и только сотруднику с ролью. */
@@ -6198,9 +6256,26 @@ async function loadUserPerms(u) {
   try { S.pm = await rd("admin_perms"); } catch (e) { const b = $("#uPerms"); if (b) b.innerHTML = ""; return; }  // у Bus таблицы нет
   drawUserPerms();
 }
+/** Записать личное право (val: да / нет / null — как у роли); redraw — перерисовать экран, here — он ещё открыт. */
+async function pmUserSet(uid, key, val, redraw, here = () => true) {
+  const pm = S.pm, id = String(uid), cur = () => pm.users[id] || {}, prev = key in cur() ? cur()[key] : null;
+  const put = v => { const o = { ...cur() }; if (v === null) delete o[key]; else o[key] = v; if (Object.keys(o).length) pm.users[id] = o; else delete pm.users[id]; };
+  put(val); redraw(); S.pmPend++;
+  try {
+    const r = await api("admin_perms_save", { user_id: Number(id), key, value: val });
+    if (--S.pmPend === 0) { S.pm = r; rdPut("admin_perms", {}, r); }
+    toast("Сохранено");
+  } catch (e) { S.pmPend--; put(prev); toast(e.message); }
+  if (here()) redraw();
+}
 function drawUserPerms() {
   const box = $("#uPerms"), u = S.pmUser, pm = S.pm;
   if (!box || !u || !pm) return;
+  if (cards()) {
+    const d = pmDiff(u);
+    box.innerHTML = `<div class="card pm-ppl"><button class="pm-p" data-act="pmPerson" data-id="${u.id}"><span class="grow"><b>Права</b><small class="${d.length ? "pm-d" : ""}">${d.length ? h(pmDiffText(d)) : "как у роли · нажми, чтобы изменить только ему"}</small></span><span class="acc-c" aria-hidden="true"></span></button></div>`;
+    return;
+  }
   const base = pm.table[u.role] || {}, ov = pm.users[String(u.id)] || {}, n = Object.keys(ov).length;
   const row = k => { const st = k.key in ov ? (ov[k.key] ? "1" : "0") : "";
     return `<div class="pm-u"><div class="grow"><div class="t">${h(k.title)}</div><div class="muted small">у роли: ${base[k.key] ? "да" : "нет"}</div></div>
@@ -6209,18 +6284,7 @@ function drawUserPerms() {
     <div class="muted small" style="margin-bottom:6px">${u.role ? `Роль «${h(u.role)}».` : "Роль не назначена."} «Да» и «Нет» — только для этого человека, поверх роли. Меняется сразу.</div>
     ${pm.groups.map(g => { const ks = pm.keys.filter(k => k.group === g.key); return ks.length ? `<div class="mgroup">${h(g.title)}</div>${ks.map(row).join("")}` : ""; }).join("")}</div>`;
 }
-ACT.uPerm = async ds => {
-  const pm = S.pm, id = String(ds.id), key = ds.k, val = ds.v === "" ? null : ds.v === "1";
-  const cur = () => pm.users[id] || {}, prev = key in cur() ? cur()[key] : null;
-  const put = v => { const o = { ...cur() }; if (v === null) delete o[key]; else o[key] = v; if (Object.keys(o).length) pm.users[id] = o; else delete pm.users[id]; };
-  put(val); drawUserPerms(); S.pmPend++;
-  try {
-    const r = await api("admin_perms_save", { user_id: Number(id), key, value: val });
-    if (--S.pmPend === 0) { S.pm = r; rdPut("admin_perms", {}, r); }
-    toast("Сохранено");
-  } catch (e) { S.pmPend--; put(prev); toast(e.message); }
-  drawUserPerms();
-};
+ACT.uPerm = ds => pmUserSet(ds.id, ds.k, ds.v === "" ? null : ds.v === "1", drawUserPerms);
 function tsCard(p, u) {
   if (!p.can_hours && !p.timesheet) return "";
   let body;
