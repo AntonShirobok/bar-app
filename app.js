@@ -1478,7 +1478,7 @@ ACT.t2mAdd = async () => {
 };
 
 // ================= ТК =================
-const stkIdle = () => !(S.stk && ((S.stk.q && S.stk.q.size) || S.stk.busy || S.stk.made));  // сток: правок в пути нет
+const stkIdle = () => !(S.nd && (S.nd.q.size || S.nd.busy)) && !(S.stk && ((S.stk.q && S.stk.q.size) || S.stk.busy || S.stk.made));  // сток: правок в пути нет
 async function loadTK(live) {
   S.tk = await rd("tk", {}, { ttl: 60000, live, ok: stkIdle });  // из кэша сразу; свежие — в фоне, экран перерисуется
   // владелец: данные для правки (с номерами строк); ошибка («правится в таблице») — кнопок правки нет
@@ -1606,9 +1606,9 @@ function prepBlock() {
   all.forEach(i => { i.make = stkMake(i); });
   const st = stkState(), list = all.filter(i => i.make > 0 || st.q.has(i.row) || st.made === i.row);
   const n = all.filter(i => i.make > 0).length;
-  if (cards() && !list.length && !all.some(i => i.need > 0)) return `<div class="card"><h2 style="margin:0">Нужно сделать</h2><div class="muted small" style="padding:8px 0 2px">Пока ни у одной заготовки не указано, сколько держать. Впиши «Держать на остатке» в заготовке — и здесь появится, что пора сделать.</div></div>`;
+  if (cards() && !list.length && !all.some(i => i.need > 0)) return `<div class="card"><h2 style="margin:0">Нужно сделать</h2><div class="muted small" style="padding:8px 0 2px">Пока ни у одной заготовки не указано, сколько держать. ${needOn() ? "Впиши минимумы — и здесь появится" : "Когда их укажут, здесь появится"}, что пора сделать.</div>${needOn() ? '<button class="btn cf-btn" style="margin-top:12px" data-act="needOpen" data-k="prep">Указать минимумы</button>' : ""}</div>`;
   return `<div class="card"><div class="row between"><h2 style="margin:0">Нужно сделать · <span id="tkMakeCnt">${n}</span></h2><span class="muted small" id="stkStat" style="min-height:1.2em"></span></div>
-    ${list.length ? `<div class="list" style="margin-top:6px">${list.map(i => stkRow(i, true, st, "prep")).join("")}</div>` : `<div class="muted small" style="padding:8px 0 2px">Всё есть, делать ничего не нужно ✅</div>`}</div>`;
+    ${list.length ? `<div class="list" style="margin-top:6px">${list.map(i => stkRow(i, true, st, "prep")).join("")}</div>` : `<div class="muted small" style="padding:8px 0 2px">Всё есть, делать ничего не нужно ✅</div>`}${needOn() ? '<button class="btn ghost cf-btn" style="margin-top:10px" data-act="needOpen" data-k="prep">Минимумы</button>' : ""}</div>`;
 }
 function badge(r) {
   const m = (r.marker || "").toUpperCase();
@@ -1644,7 +1644,7 @@ function renderRecipe(id, calc) {
   S.rcp = { id, top: S.stack[S.stack.length - 1] };
   const vol = c.mode === "ml" ? c.n : c.mode === "pack" ? c.n * (ps || 0) : c.mode === "port" ? c.n * (r.portion || 0) : (r.yield || null);
   const amounts = vol ? scale(r, vol) : r.ing.map(i => i.amount);
-  let html = si ? `<div class="card soft"><div class="row between" style="margin-bottom:4px"><div class="muted small">Остаток · держать ${stkQty(si.need ?? 0) || 0} ${h(si.unit)}</div><span class="muted small" id="stkStat" style="min-height:1.2em"></span></div>
+  let html = si ? `<div class="card soft"><div class="row between" style="margin-bottom:4px"><div class="muted small">Остаток · держать ${stkAmt(si, si.need || 0) || 0}</div><span class="muted small" id="stkStat" style="min-height:1.2em"></span></div>
       ${stkRow(si, true, stkState(), "card")}${c.note ? `<div class="muted small" style="margin-top:6px">${h(c.note)}</div>` : ""}</div>`
     : c.stock && !venue() ? `<div class="card soft"><div class="row between"><div><div class="muted small">Сток · ${h(c.stock.name)}</div>
       <div>Нужно сделать <b class="num">${fmt(c.stock.make)} ${h(c.stock.unit)}</b>${c.note ? ` <span class="muted small">— ${h(c.note)}</span>` : ""}</div></div>
@@ -2366,7 +2366,13 @@ function stkParse(s) {
 function stkState() { return S.stk || (S.stk = { q: new Map(), t: null, busy: false, stat: "", mode: "make", made: 0 }); }
 function stkStat(t) { const st = stkState(); if (t !== undefined) st.stat = t; const el = $("#stkStat"); if (el) el.textContent = st.stat || ""; }
 const stkCnt = m => ((S.stock && S.stock.items) || []).filter(i => m === "make" ? i.link && i.make > 0 : !i.link && ((i.buy && i.buy.order > 0) || i.make > 0)).length;
-const stkMake = i => Math.max(0, (i.need || 0) - (i.have || 0));
+/** Сколько не хватает; заготовку делают целыми порциями рецепта (i.batch присылает сервер). */
+const stkMake = i => { const m = Math.max(0, (i.need || 0) - (i.have || 0)); return i.batch > 0 && m > 0 ? Math.round(Math.ceil(m / i.batch - 1e-6) * i.batch * 1000) / 1000 : m; };
+/** Объём одной бутылки: у покупного — фасовка, у премикса — выход рецепта; 0 — считаем в своей единице. */
+const stkVol = i => !cards() ? 0 : !i.link ? cntVol(i) : i.batch >= 0.25 && i.batch <= 1.5 && /премикс|пребатч|premix|prebatch/i.test(i.name) && cntK(i.unit) === 1 ? i.batch : 0;
+const stkBut = (i, x) => stkQty(Math.round(x / stkVol(i) * 100) / 100) + " бут.";
+/** Количество для глаз: бутылки — штуками, остальное — в своей единице. */
+const stkAmt = (i, x) => stkVol(i) ? stkBut(i, x) : `${stkQty(x)} ${h(i.unit)}`;
 function stkItem(row) { return ((S.stock && S.stock.items) || []).find(x => x.row === row); }
 
 // Bus: сток как раньше («Заготовки», одним списком)
@@ -2414,7 +2420,7 @@ function drawStock() {
     : venue ? seg("buy", `Заказать · ${stkCnt("buy")}`) + (edit ? seg("inv", "Инвентаризация") : "") + seg("all", "Весь сток")
     : seg("make", `Сделать · ${stkCnt("make")}`) + seg("buy", `Заказать · ${stkCnt("buy")}`) + (edit ? seg("inv", "Инвентаризация") : "") + seg("all", "Весь сток");
   let html = `${canEd("edit_stock") ? `<div class="btns tight"><button class="btn ghost" data-act="open" data-s="orders">🧾 Собрать заказ</button>
-      ${edit && !cards() ? '<button class="btn ghost" data-act="stockEdit">✎ Править список</button>' : ""}</div>` : ""}
+      ${needOn() && d.items.some(i => !i.link) ? '<button class="btn ghost" data-act="needOpen" data-k="buy">Минимумы</button>' : ""}${edit && !cards() ? '<button class="btn ghost" data-act="stockEdit">✎ Править список</button>' : ""}</div>` : ""}
     <div class="seg ${venue ? (edit ? "three" : "two") : "four"}">${segs}</div>
     ${edit ? '<div class="muted small" id="stkStat" style="margin:0 4px 8px;min-height:1.2em"></div>' : ""}`;
   if (st.mode === "inv" && cntOn()) html += '<button class="btn sc-start" data-act="cntOpen">👆 Считать по одной — свайпом</button>';
@@ -2450,20 +2456,93 @@ function drawStock() {
   if (q) { q.addEventListener("input", () => { st.find = q.value; stkFind(); }); stkFind(); }
 }
 /** Поиск по стоку: прячем лишние строки, не перерисовывая (числа в полях остаются). */
-function stkFind() {
-  const q = norm((stkState().find || "").trim());
+function stkFind(t) {
+  const q = norm((t === undefined ? stkState().find || "" : t).trim());
   view.querySelectorAll(".stk-sec").forEach(sec => {
     let any = false;
     sec.querySelectorAll(".item.stk").forEach(el => { const i = stkItem(Number(el.dataset.row)), ok = !q || (i && norm(i.name).includes(q)); el.hidden = !ok; if (ok) any = true; });
     sec.hidden = !any;
   });
 }
+// --- «Минимумы»: сколько держать, всем списком. Сохраняется само, пачкой ---
+const needOn = () => cards() && feat().stock_need === true && canEd("edit_stock");
+function needState() { return S.nd || (S.nd = { q: new Map(), t: null, busy: false, k: "buy", find: "" }); }
+ACT.needOpen = async ds => {
+  await stkFlushNow();
+  Object.assign(needState(), { k: ds.k, find: "" });
+  push(renderNeeds);
+};
+async function renderNeeds() {
+  const st = needState(), prep = st.k === "prep";
+  setHead("Минимумы", prep ? "заготовки" : "бутылки и покупное");
+  if (!S.stock) {
+    loading();
+    const nav = S.nav;
+    try { S.stock = await rd("stock", {}, { live: true, ok: stkIdle }); S.stockT = Date.now(); } catch (e) { return nav === S.nav ? fail(e) : null; }
+    if (nav !== S.nav) return;
+  }
+  const items = S.stock.items.filter(i => !!i.link === prep), groups = new Map();
+  items.forEach(i => groups.set(i.section, (groups.get(i.section) || []).concat(i)));
+  const row = i => {
+    const v = stkVol(i), sub = [v ? `бутылка ${stkQty(v)} ${h(i.unit)}` : prep && i.batch ? `за раз выходит ${stkQty(i.batch)} ${h(i.unit)}` : "", i.have === null || i.have === undefined ? "" : `сейчас ${stkAmt(i, i.have)}`].filter(Boolean).join(" · ");
+    return `<div class="item stk" data-row="${i.row}"><div class="grow"><div class="t">${h(i.name)}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>
+      <input class="f stk-inv nd-in" inputmode="decimal" autocomplete="off" data-row="${i.row}" aria-label="Держать: ${h(i.name)}" value="${needText(i)}" placeholder="—"><span class="nd-un muted small">${v ? "бут." : h(i.unit)}</span></div>`;
+  };
+  view.innerHTML = `<div class="muted small" style="margin:0 4px 4px">${prep ? "Сколько заготовки должно быть всегда. Станет меньше — появится в «Нужно сделать»." : "Сколько должно быть всегда. Станет меньше — появится в «Заказать»."} Пусто — не следим.</div>
+    <div class="muted small" id="ndStat" aria-live="polite" style="margin:0 4px 8px;min-height:1.2em"></div>
+    ${items.length > 12 ? `<input class="search" id="ndQ" type="search" placeholder="Найти" aria-label="Найти" autocomplete="off" value="${h(st.find)}">` : ""}
+    ${items.length ? [...groups].map(([g, l]) => `<div class="stk-sec">${newLook() && !wide() ? `<div class="nl-sect2">${h(g)} · ${l.length}</div><div class="nl-list nl-stk">${l.map(row).join("")}</div>` : `<div class="card"><h2>${h(g)}</h2><div class="list">${l.map(row).join("")}</div></div>`}</div>`).join("") : `<div class="card"><div class="muted">${prep ? "Заготовок в стоке пока нет." : "Сначала добавь бутылки в сток."}</div></div>`}`;
+  const all = [...view.querySelectorAll(".nd-in")];
+  all.forEach((inp, n) => {
+    inp.addEventListener("focus", () => inp.select());
+    inp.addEventListener("change", () => needSet(inp));
+    inp.addEventListener("keydown", e => { if (e.key !== "Enter") return; e.preventDefault(); const nx = all.slice(n + 1).find(x => x.offsetParent); inp.blur(); if (nx) nx.focus(); });
+  });
+  const q = $("#ndQ");
+  if (q) { q.addEventListener("input", () => { st.find = q.value; stkFind(st.find); }); if (st.find) stkFind(st.find); }
+}
+const needText = i => i.need > 0 ? stkVol(i) ? stkQty(Math.round(i.need / stkVol(i) * 100) / 100) : stkQty(i.need) : "";
+const needStat = t => { const el = $("#ndStat"); if (el) el.textContent = t; };
+function needSet(inp) {
+  const i = stkItem(Number(inp.dataset.row)), v = stkParse(inp.value), st = needState();
+  if (!i) return;
+  if (v === undefined) { toast("Впиши число, например 2"); inp.value = needText(i); return; }
+  if (inp.value.trim().replace(".", ",") === needText(i)) return;  // не меняли — не пересчитываем
+  i.need = Math.round((v || 0) * (stkVol(i) || 1) * 1000) / 1000; i.make = stkMake(i);
+  inp.value = needText(i);
+  st.q.set(i.row, { row: i.row, was: i.name, need: i.need });
+  needStat("Сохраняю…");
+  clearTimeout(st.t); st.t = setTimeout(needFlush, STK_WAIT);
+}
+async function needFlush() {
+  const st = needState();
+  clearTimeout(st.t); st.t = null;
+  if (!st.q.size) return;
+  if (st.busy) { st.t = setTimeout(needFlush, 200); return; }
+  const batch = [...st.q.values()];
+  st.q = new Map(); st.busy = true;
+  try {
+    const r = await api("admin_stock_save", { op: "set_needs", items: batch });
+    S.stkEdit = null; S.orders = null; rdDrop("admin_stock", "orders", "admin_tk");
+    if (S.tkAdm) S.tkAdm = undefined;
+    st.busy = false;
+    if (!st.q.size && stkIdle()) { S.stock = r; S.stockT = Date.now(); rdPut("stock", {}, r); stkSyncTile(); }
+    needStat(st.q.size ? "Сохраняю…" : "Сохранено ✓");
+    if (!st.q.size && ["renderStock", "renderTK"].includes(view.dataset.s) && stkIdle()) stkRedraw();  // уже ушли с экрана — обновить список под ним
+  } catch (e) {
+    toast(e.message); needStat("Не сохранилось");
+    S.stock = null; rdDrop("stock");  // показать то, что на самом деле в таблице
+    if (S.stack[S.stack.length - 1] === renderNeeds) { st.q.clear(); renderNeeds(); }
+  } finally { st.busy = false; }
+  if (st.q.size && !st.t) st.t = setTimeout(needFlush, STK_WAIT);
+}
+addEventListener("pagehide", () => { if (S.nd && S.nd.q.size) needFlush(); });
 /** Подпись строки остатка: сколько это бутылок, сколько держать, мало ли. Заготовки «мало» не пишут — это на экране «Заготовки». */
 function stkHold(i) {
-  const v = i.link ? 0 : cntVol(i), out = [];
+  const v = stkVol(i), out = [];
   if (v && i.have > 0) out.push(`${stkQty(Math.round(i.have / v * 10) / 10)} бут. по ${stkQty(v)} ${h(i.unit)}`);
   else if (v) out.push(`бутылка ${stkQty(v)} ${h(i.unit)}`);
-  if (i.need > 0) out.push(`держать ${stkQty(i.need)} ${h(i.unit)}`);
+  if (i.need > 0) out.push(`держать ${stkAmt(i, i.need)}`);
   if (!i.link && i.make > 0) out.push('<span class="stk-low">мало</span>');
   return out.join(" · ");
 }
@@ -2529,7 +2608,7 @@ function stkRow(i, edit, st, kind) {
       <div class="s">есть ${stkQty(i.have ?? 0) || 0} из ${stkQty(i.need ?? 0) || 0} ${un}</div>${buyBlock(i, st)}</div>
       ${i.make > 0 ? `<div class="right"><b class="num">${stkQty(i.make)}</b> <span class="muted small">${un}</span></div>` : '<span class="tag ok">есть</span>'}</div>`;
   }
-  const sub = kind === "card" ? "" : `<div class="s">${i.link ? "держать" : "нужно"} ${stkQty(i.need ?? 0) || 0} ${un}</div>`;
+  const sub = kind === "card" ? "" : cards() ? `<div class="s">держать ${stkAmt(i, i.need || 0)}</div>` : `<div class="s">${i.link ? "держать" : "нужно"} ${stkQty(i.need ?? 0) || 0} ${un}</div>`;
   const head = `<div class="grow ${act ? "tap" : ""}"${act}>${title}${sub}</div>`;
   if (cards() && st.mode === "all" && !kind && view.dataset.s === "renderStock") {
     return `<div class="item stk" data-row="${i.row}"><div class="grow ${act ? "tap" : ""}"${act}>${title}<div class="s stk-hold">${stkHold(i)}</div></div>
@@ -2554,7 +2633,7 @@ function stkRow(i, edit, st, kind) {
       <input class="f" id="stkMadeIn" inputmode="decimal" autocomplete="off" placeholder="сколько" value="${stkQty(i.make > 0 ? i.make : "")}"><span class="muted small">${un}</span>
       <button class="btn sm" data-act="stockMadeGo" data-row="${i.row}">Записать</button></div>` : ""}</div>`;
 }
-const stkMakeHtml = i => i.make > 0 ? `${i.link ? "Нужно сделать" : "Не хватает"} <b class="num">${stkQty(i.make)}</b> <span class="muted small">${h(i.unit)}</span>` : cards() && i.buy && i.buy.order > 0 ? "" : '<span class="tag ok">есть</span>';
+const stkMakeHtml = i => i.make > 0 && stkVol(i) ? `${i.link ? "Нужно сделать" : "Не хватает"} <b class="num">${stkBut(i, i.make)}</b> <span class="muted small">${stkQty(i.make)} ${h(i.unit)}</span>` : i.make > 0 ? `${i.link ? "Нужно сделать" : "Не хватает"} <b class="num">${stkQty(i.make)}</b> <span class="muted small">${h(i.unit)}</span>` : cards() && i.buy && i.buy.order > 0 ? "" : '<span class="tag ok">есть</span>';
 ACT.stockMode = ds => { if (!venue()) return ACT.stockModeBus(ds); const st = stkState(); st.mode = ds.a; st.made = 0; drawStock(); if (st.mode === "inv") { const f = view.querySelector("input.stk-have"); if (f) f.focus(); } };
 
 /** Поставить «есть» у позиции: на экране сразу, на сервер — пакетом через 600 мс. */
@@ -2584,7 +2663,7 @@ function stkInput(inp) {
 ACT.stockStep = ds => {
   const row = Number(ds.row), i = stkItem(row);
   if (!i) return;
-  const step = (cards() && !i.link && cntVol(i)) || stkStep(i.unit), cur = i.have || 0;
+  const step = stkVol(i) || stkStep(i.unit), cur = i.have || 0;
   stkSet(row, Math.max(0, Math.round((cur + Number(ds.d) * step) * 1000) / 1000));
 };
 async function stkFlush() {

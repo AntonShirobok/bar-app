@@ -1208,6 +1208,7 @@ div.fl-tx { cursor: default; }
 .stk-u2 { min-width: 14px; margin-left: -4px; } .item.stk .grow { overflow-wrap: anywhere; }
 .tke-l2 input.f.tke-b { flex: 0 1 190px; min-width: 0; width: 100%; min-height: 40px; }
 .tke-b[hidden] { display: none !important; }
+.nd-un { min-width: 30px; }
 .stk-low { color: var(--warn); font-weight: 600; }
 .item.stk[hidden], .stk-sec[hidden] { display: none !important; }
 .cf input.f.t2m-p.skf-v { width: 68px; text-align: center; }
