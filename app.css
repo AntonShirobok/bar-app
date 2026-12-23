@@ -1201,7 +1201,7 @@ div.fl-tx { cursor: default; }
 .tk-st { display: block; font-size: 13px; font-weight: 600; }
 .tk-st.on { color: var(--ok); }
 .tk-st.off { color: var(--warn); }
-.tk-filter button { min-height: 44px; }
+.tk-out .chip { min-height: 40px; }
 .btn.cf-btn { min-height: 44px; margin-top: 8px; }
 .cf input.f, .cf select.f, .cf textarea.f { width: 100%; min-height: 44px; font-size: 16px; }
 .cf-sum { min-height: 44px; line-height: 44px; cursor: pointer; color: var(--link); font-weight: 600; }

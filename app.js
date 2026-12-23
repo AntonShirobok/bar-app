@@ -1491,13 +1491,13 @@ async function renderTK() {
     await loadTkMenu(true).catch(() => {});
     if (nav !== S.nav) return;
   }
-  const f = S.tkf, inSheet = () => !menuEd() || !f.m || f.m === "all";
+  const f = S.tkf;
   let html = `<input class="search" id="tkq" placeholder="Поиск по названию или составу" value="${h(f.q)}">`;
-  html += `<div class="chips">${d.sheets.map(s => `<button class="chip ${!f.q && inSheet() && f.sheet === s.idx ? "on" : ""}" data-act="tkSheet" data-i="${s.idx}">${h(s.title)}</button>`).join("")}</div>`;
+  html += `<div class="chips">${d.sheets.map(s => `<button class="chip ${!f.q && f.sheet === s.idx ? "on" : ""}" data-act="tkSheet" data-i="${s.idx}">${h(s.title)}</button>`).join("")}</div>`;
   if (S.tkAdm) html += `<div style="margin:0 0 10px"><button class="btn ghost sm" data-act="tkNew">＋ Техкарта</button></div>`;
   html += `<div id="tkList"></div>`;
   view.innerHTML = html;
-  $("#tkq").addEventListener("input", e => { f.q = e.target.value; drawTKList(); view.querySelectorAll(".chip").forEach(c => c.classList.toggle("on", !f.q && inSheet() && Number(c.dataset.i) === f.sheet)); });
+  $("#tkq").addEventListener("input", e => { f.q = e.target.value; drawTKList(); view.querySelectorAll('[data-act="tkSheet"]').forEach(c => c.classList.toggle("on", !f.q && Number(c.dataset.i) === f.sheet)); });
   drawTKList();
 }
 function norm(s) { return s.toLowerCase().replace(/ё/g, "е"); }
@@ -1505,7 +1505,7 @@ function norm(s) { return s.toLowerCase().replace(/ё/g, "е"); }
 function plural(n, one, few, many) { const a = n % 100, b = n % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b > 1 && b < 5 ? few : many; }
 function drawTKList() {
   const d = S.tk, f = S.tkf;
-  const map = tkMenuMap(), fm = map && menuEd() ? f.m || "all" : "all";
+  const map = tkMenuMap();
   let list;
   if (f.q.trim()) {
     const words = norm(f.q).split(/\s+/).filter(Boolean);
@@ -1515,19 +1515,19 @@ function drawTKList() {
     list = d.recipes.filter(r => r.sheet === f.sheet);
   }
   const box = $("#tkList");
-  const shPf = !f.q.trim() && fm === "all" && (d.sheets.find(s => s.idx === f.sheet) || {}).pf;
+  const shPf = !f.q.trim() && (d.sheets.find(s => s.idx === f.sheet) || {}).pf;
   let head = shPf ? prepBlock() : "";  // заведения: на листе заготовок сверху — что нужно сделать
   const inMenu = r => !!(map.get(r.id) && map.get(r.id).on);
-  if (fm !== "all") list = (f.q.trim() ? list : d.recipes).filter(r => isCocktail(r) && inMenu(r) === (fm === "in"));  // по всем листам
   if (map && menuEd() && !shPf) {
-    const all = d.recipes.filter(isCocktail), nIn = all.filter(inMenu).length, n = tkAddable(map).length;
-    const seg = (m, t) => `<button data-act="tkFilter" data-m="${m}" class="${fm === m ? "on" : ""}" aria-pressed="${fm === m}">${t}</button>`;
-    head = (n ? `<div class="card soft"><b>${n} ${plural(n, "коктейль", "коктейля", "коктейлей")} не в меню</b><div class="muted small">Рецепты есть, осталось поставить цены.</div><button class="btn ghost cf-btn" data-act="t2mOpen">Добавить в меню</button></div>` : "")
-      + `<div class="seg three tk-filter">${seg("all", "Все")}${seg("in", `В меню ${nIn}`)}${seg("out", `Не в меню ${all.length - nIn}`)}</div>`;
+    // считаем только то, что на экране: открытую вкладку или найденное поиском; всё в меню — строки нет
+    const out = list.filter(r => !isPrepCard(r) && !inMenu(r)), only = f.m === "out" && out.length > 0;
+    const add = new Set(tkAddable(map).map(r => r.id)), canAdd = out.some(r => add.has(r.id));
+    if (out.length) head = `<div class="chips tk-out"><button class="chip ${only ? "on" : ""}" data-act="tkFilter" aria-pressed="${only}">Не в меню · ${out.length}</button>${canAdd ? '<button class="chip" data-act="t2mOpen">＋ Добавить в меню</button>' : ""}</div>`;
+    if (only) list = out;
   }
   const mst = r => !map || isPrepCard(r) ? "" : inMenu(r)
-    ? `<span class="tk-st on">в меню${map.get(r.id).price ? " · " + h(map.get(r.id).price) : ""}</span>` : '<span class="tk-st off">только техкарта</span>';
-  if (!list.length) { box.innerHTML = head + `<div class="card">${empty("🔍", fm !== "all" && !f.q.trim() ? "Здесь пусто" : "Ничего не нашёл")}</div>`; stkBind(); return; }
+    ? `<span class="tk-st on">в меню${map.get(r.id).price ? " · " + h(map.get(r.id).price) : ""}</span>` : '<span class="tk-st off">не в меню</span>';
+  if (!list.length) { box.innerHTML = head + `<div class="card">${empty("🔍", f.q.trim() ? "Ничего не нашёл" : "Здесь пока пусто")}</div>`; stkBind(); return; }
   const groups = [];
   for (const r of list) {
     const g = f.q ? (r.pf ? "ПФ и допы" : "Позиции") : (r.pf ? "ПФ и допы" : (r.section || "Позиции"));
@@ -1570,7 +1570,7 @@ function badge(r) {
   return "";
 }
 ACT.tkSheet = ds => { S.tkf.sheet = Number(ds.i); S.tkf.q = ""; S.tkf.m = "all"; renderTK(); };
-ACT.tkFilter = ds => { S.tkf.m = ds.m; renderTK(); };
+ACT.tkFilter = () => { S.tkf.m = S.tkf.m === "out" ? "all" : "out"; drawTKList(); };
 ACT.recipe = ds => { S.rcpPos = null; push(() => renderRecipe(ds.id)); };
 
 function byId(id) { return S.tk.recipes.find(r => r.id === id); }
@@ -2292,7 +2292,7 @@ function stkRedraw() {
 ACT.openPrep = async () => {
   try { await loadTK(); } catch (e) { return toast(e.message); }
   const s = S.tk.sheets.find(x => x.pf);
-  if (s) { S.tkf.sheet = s.idx; S.tkf.q = ""; }
+  if (s) { S.tkf.sheet = s.idx; S.tkf.q = ""; S.tkf.m = "all"; }
   push(renderTK);
 };
 /** «заказать 5 бут. (0,7 л)» — по покупной позиции с заказом; без фасовки — просто сколько. */
