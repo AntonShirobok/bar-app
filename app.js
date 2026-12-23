@@ -582,6 +582,7 @@ function flAtLabel(at) {
 }
 /** Бета-раздел: только явно включённый (старый скрипт заведения о нём не знает — modules без ключа). */
 const modOn = k => cfg().modules[k] === true;
+const tasksOn = () => feat().tasks === true;  // «Задачи на смену»: сервер ставит задачу сразу с днём и адресатом и шлёт оповещения
 const canFlow = () => modOn("shiftflow") && (S.me.is_owner || canEd("edit_flow"));
 
 /** Дни недели и общие отметки шага — только сервер, приславший feat.flow_days (скрипт Google их не хранит). */
@@ -597,7 +598,7 @@ function flowCard(f) {
   let nowPut = false, rows = "";
   st.forEach(x => {
     if (!nowPut && x.m > nm) { rows += nowLine; nowPut = true; }
-    const open = S.flOpen === x.id && x.list && x.list.length, listDone = (x.list || []).filter(i => i.done).length;
+    const open = (f.only || S.flOpen === x.id) && x.list && x.list.length, listDone = (x.list || []).filter(i => i.done).length;
     let sub = "", tap = "";
     if (x.tasks) { sub = `от управляющего · ${listDone} из ${x.list.length}`; tap = `data-act="flOpen" data-id="${h(x.id)}"`; }
     else if (x.task) sub = x.task === "me" ? "от управляющего · тебе" : `от управляющего · любой на смене${x.done_by ? ` · сделал(а) ${h(x.done_by)}` : ""}`;
@@ -612,11 +613,11 @@ function flowCard(f) {
       <button class="fl-ck" data-act="flMark" data-id="${h(x.id)}" role="checkbox" aria-checked="${!!x.done}" aria-label="${h(x.n)}: ${x.done ? "сделано" : "не сделано"}">${x.done ? "✓" : ""}</button></div>
       ${open ? `<div class="fl-ol">${x.list.map((it, i) => `<button class="fl-oi ${it.done ? "on" : ""}" data-act="flItem" data-id="${h(x.id)}" data-i="${i}" role="checkbox" aria-checked="${!!it.done}"><span class="fl-ob">${it.done ? "✓" : ""}</span><span>${h(it.t)}${it.by && (x.tasks || (x.team && it.done)) ? `<small class="muted"> · ${h(it.by)}</small>` : ""}</span></button>`).join("")}</div>` : ""}`;
   });
-  if (!nowPut && st.length) rows += nowLine;
-  return `<div class="card fl"><div class="row between small muted"><span>Смена по шагам</span><span class="num">${done} из ${st.length}</span></div>
+  if (!nowPut && st.length && !f.only) rows += nowLine;
+  return `<div class="card fl"><div class="row between small muted"><span>${f.only ? "Мои задачи на сегодня" : "Смена по шагам"}</span><span class="num">${done} из ${st.length}</span></div>
     <div class="fl-prog"><i style="width:${st.length ? done / st.length * 100 : 0}%"></i></div>
     <div class="fl-list">${rows}</div>
-    ${f.edit ? `<div class="small" style="margin-top:8px"><span class="link" data-act="open" data-s="inbox">Входящие</span> · <span class="link" data-act="open" data-s="flowEd">Настроить шаги</span></div>` : ""}</div>`;
+    ${f.edit ? `<div class="small" style="margin-top:8px"><span class="link" data-act="open" data-s="inbox">${tasksOn() ? "Задачи на смену" : "Входящие"}</span> · <span class="link" data-act="open" data-s="flowEd">Настроить шаги</span></div>` : ""}</div>`;
 }
 const flStep = id => ((S.dash || {}).flow || { steps: [] }).steps.find(x => x.id === id);
 function flRedraw() { LS.set("dash", S.dash); if (curScreen() === renderHome) drawHome(S.dash); }
@@ -658,6 +659,7 @@ ACT.flMark = async ds => {
 
 // ---------- Входящие управляющего ----------
 async function renderInbox() {
+  if (tasksOn()) return renderTasks();
   setHead("Входящие", "накидай задачи — потом раздай на смену");
   S.inb = S.inb || { open: null };
   const nav = S.nav; if (!S.inb.d) loading();
@@ -669,6 +671,7 @@ function inWhoOpts(x, d) {
     + d.staff.map(p => `<option value="${p.id}" ${String(x.who) === String(p.id) ? "selected" : ""}>${h(p.name)}${p.role ? " · " + h(p.role) : ""}</option>`).join("");
 }
 function drawInbox() {
+  if (tasksOn()) return drawTasks();
   const b = S.inb, d = b.d; if (!d) return;
   const it = x => {
     const open = b.open === x.id, dn = x.done;
@@ -719,10 +722,99 @@ ACT.inDel = async ds => {
 };
 const CHG = {};
 CHG.inT = el => { const v = el.value.replace(/\s+/g, " ").trim(); if (!v) { drawInbox(); return; } inSet(el.dataset.id, { t: v }, "Сохранено"); };
+CHG.tsWho = el => { S.inb.nw.who = el.value; drawInbox(); };
+CHG.tsAt = el => { S.inb.nw.at = el.value; };
+CHG.tsDate = el => { if (!el.value) return; if (el.dataset.id) return inSet(el.dataset.id, { day: el.value }, x => `На ${tsDay(S.inb.d, x.day)} · ${x.who_name}`); S.inb.nw.day = el.value; drawInbox(); };
+CHG.tsNote = async el => {
+  const on = el.checked;
+  try { S.inb.d.notify = (await api("admin_inbox_notify", { on })).notify; rdDrop("admin_inbox"); toast(on ? "Буду присылать" : "Больше не присылаю"); }
+  catch (e) { el.checked = !on; toast(e.message); }
+};
 CHG.inWho = el => inSet(el.dataset.id, { who: el.value }, x => `Кому: ${x.who_name}`);
 CHG.inAt = el => inSet(el.dataset.id, { at: el.value }, el.value ? flAtLabel(el.value) : "В любое время на смене");
 view.addEventListener("change", e => { const t = e.target.closest("[data-chg]"); if (t && CHG[t.dataset.chg]) CHG[t.dataset.chg](t); });
 
+// ---------- «Задачи на смену» (сервер с feat.tasks): поставить сразу, несделанное не теряется, оповещения в бот ----------
+const isoAdd = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+const tsDay = (d, day) => !day ? "без дня" : day === d.today ? "сегодня" : day === d.tomorrow ? "завтра" : `${FL_WD[(new Date(day + "T12:00:00").getDay() + 6) % 7]} ${day.slice(8)}.${day.slice(5, 7)}`;
+/** Не сделано к сегодняшнему дню — для счётчика в «Админе». */
+const tsOver = d => d.items.filter(x => x.day && x.day < d.today && !x.done).length;
+const tsStub = () => { const d = S.inb && S.inb.d; if (!d || !d.today) return "Раздать и проверить"; const o = tsOver(d), t = d.items.filter(x => x.day === d.today && !x.done).length;
+  return o ? `<b>${o}</b> не сделано` : t ? `на сегодня: ${t}` : "Раздать и проверить"; };
+async function renderTasks() {
+  setHead("Задачи на смену");
+  S.inb = S.inb || { open: null };
+  S.inb.nw = S.inb.nw || { t: "", day: "today", who: "bar", at: "" };
+  const nav = S.nav; if (!S.inb.d) loading();
+  const here = () => S.inb.open || (document.activeElement && view.contains(document.activeElement));
+  try { const d = await rd("admin_inbox", {}, { live: true, ok: () => !here() }); if (nav !== S.nav) return; S.inb.d = d; if (S.inb.nw.day > "0" && S.inb.nw.day < d.today) S.inb.nw.day = "today"; drawInbox(); }
+  catch (e) { if (nav === S.nav) fail(e); }
+}
+const tsIso = (d, k) => k === "today" ? d.today : k === "tomorrow" ? d.tomorrow : k;
+/** Предупреждение: по графику у человека в этот день смены нет. */
+function tsOff(d, who, day) {
+  const w = (d.work || {})[tsIso(d, day)], p = d.staff.find(x => String(x.id) === String(who));
+  return w && p && w[String(who)] === false ? `<div class="small ts-warn">⚠ По графику ${h(p.name)} ${tsDay(d, tsIso(d, day)).replace(/^(\S+ )?(?=\d)/, "")} не работает. Задачу увидит, но на смене его не будет.</div>` : "";
+}
+function tsDays(d, cur, act, id) {
+  const k = cur === d.today ? "today" : cur === d.tomorrow ? "tomorrow" : cur, own = !["today", "tomorrow", ""].includes(k), a = `data-act="${act}"${id ? ` data-id="${h(id)}"` : ""}`;
+  return `<div class="ts-days">${[["today", "Сегодня"], ["tomorrow", "Завтра"]].map(([x, t]) => `<button class="chip ${k === x ? "on" : ""}" aria-pressed="${k === x}" ${a} data-d="${x}">${t}</button>`).join("")}
+    <label class="chip ts-date ${own ? "on" : ""}">${own ? tsDay(d, k) : "Дата"}<input type="date" min="${d.today}" value="${own ? k : ""}" data-chg="tsDate" data-id="${h(id || "")}" aria-label="Выбрать дату"></label>
+    <button class="chip ${k === "" ? "on" : ""}" aria-pressed="${k === ""}" ${a} data-d="">Позже</button></div>`;
+}
+const tsWhen = (at, id, chg) => `<select class="f" data-chg="${chg}" data-id="${h(id || "")}" aria-label="Когда"><option value="">В любое время смены</option>${FL_AT.concat(!at || FL_AT.includes(at) ? [] : [at]).map(o => `<option value="${o}" ${o === at ? "selected" : ""}>${flAtLabel(o)}</option>`).join("")}</select>`;
+function drawTasks() {
+  const b = S.inb, d = b.d, nw = b.nw; if (!d) return;
+  const it = x => {
+    const open = b.open === x.id, dn = x.done, over = x.day && x.day < d.today && !dn;
+    const meta = dn ? `сделал(а) ${h(dn.by)}, ${h(dn.at)}` : [!x.day ? "без дня" : x.day === d.today || x.day === d.tomorrow ? "" : tsDay(d, x.day), x.day ? h(x.who_name || "адресат удалён") : "", x.day && x.at ? flAtLabel(x.at) : ""].filter(Boolean).join(" · ");
+    return `<div class="in-row ts-row ${dn ? "done" : ""}"><div class="in-hd"><button class="fl-ck" data-act="tsDone" data-id="${h(x.id)}" role="checkbox" aria-checked="${!!dn}" aria-label="${h(x.t)}: ${dn ? "сделано" : "не сделано"}">${dn ? "✓" : ""}</button>
+      <button class="fl-tx" data-act="inOpen" data-id="${h(x.id)}" aria-expanded="${open}"><b>${h(x.t)}</b><small>${meta}</small></button></div>
+      ${!open && !dn && (over || !x.day) ? `<div class="in-q"><button class="chip" data-act="inDay" data-id="${h(x.id)}" data-d="today">На сегодня</button><button class="chip" data-act="inDay" data-id="${h(x.id)}" data-d="tomorrow">На завтра</button></div>` : ""}
+      ${open ? `<div class="in-body">
+        <label class="small muted">Задача<input class="f" data-chg="inT" data-id="${h(x.id)}" value="${h(x.t)}" maxlength="120"></label>
+        <div class="small muted">День</div>${tsDays(d, x.day || "", "inDay", x.id)}
+        ${x.day ? `<label class="small muted">Кому<select class="f" data-chg="inWho" data-id="${h(x.id)}">${inWhoOpts(x, d)}</select></label>${tsOff(d, x.who, x.day)}
+          <label class="small muted">Когда${tsWhen(x.at, x.id, "inAt")}</label>` : ""}
+        <div class="row" style="gap:8px"><button class="btn sm danger" data-act="inDel" data-id="${h(x.id)}">Удалить</button></div>
+      </div>` : ""}</div>`;
+  };
+  const grp = (t, l, cls) => l.length ? `<h2 class="in-h ${cls || ""}">${t}</h2><div class="card in-list">${l.map(it).join("")}</div>` : "";
+  const ord = l => l.slice().sort((a, c) => !!a.done - !!c.done || String(a.day || "").localeCompare(String(c.day || "")));
+  const I = d.items, over = I.filter(x => x.day && x.day < d.today), td = I.filter(x => x.day === d.today), tm = I.filter(x => x.day === d.tomorrow), far = I.filter(x => x.day > d.tomorrow), un = I.filter(x => !x.day);
+  view.innerHTML = `<div class="card ts-new"><input class="f" id="inNew" placeholder="Что сделать?" maxlength="120" aria-label="Новая задача" value="${h(nw.t)}">
+      ${tsDays(d, nw.day, "tsDay")}
+      ${nw.day !== "" ? `<div class="ts-two"><select class="f" data-chg="tsWho" aria-label="Кому">${inWhoOpts(nw, d)}</select>${tsWhen(nw.at, "", "tsAt")}</div>${tsOff(d, nw.who, nw.day)}` : '<div class="small muted">Сохранится в «Позже». На смене её пока никто не увидит.</div>'}
+      <button class="btn" data-act="tsAdd">Добавить</button></div>
+    ${grp(`Не сделано раньше · ${over.filter(x => !x.done).length}`, ord(over), "ts-over")}
+    ${grp(`Сегодня · сделано ${td.filter(x => x.done).length} из ${td.length}`, ord(td))}
+    ${grp(`Завтра · ${tm.length}`, ord(tm))}${grp(`Дальше · ${far.length}`, ord(far))}${grp(`Позже · ${un.length}`, ord(un))}
+    ${I.length ? "" : `<div class="card">${empty("📌", "Задач пока нет")}<div class="muted small" style="text-align:center">Поставь первую — человек увидит её на главной в день смены.</div></div>`}
+    <label class="card pm-row ts-note"><span class="grow"><b>Присылать мне о сделанном</b><small>Шаги смены и задачи — сообщением от бота, ночью без звука. Настройка только твоя.</small></span><span class="switch"><input type="checkbox" data-chg="tsNote" ${d.notify ? "checked" : ""} aria-label="Присылать мне о сделанном"><span></span></span></label>
+    <div class="muted small" style="margin:6px 4px">Задачу лично человеку бот пришлёт ему сразу. Общие задачи смены видны на главной у всех, кто работает.</div>`;
+  const n = $("#inNew");
+  n.addEventListener("input", () => { nw.t = n.value; });
+  n.addEventListener("keydown", e => { if (e.key === "Enter") ACT.tsAdd(); });
+}
+ACT.tsDay = ds => { S.inb.nw.day = ds.d; drawInbox(); };
+ACT.tsAdd = async (ds, el) => {
+  const nw = S.inb.nw, t = nw.t.replace(/\s+/g, " ").trim(); if (!t) { $("#inNew").focus(); return toast("Напиши, что сделать"); }
+  if (S.inb.busy) return;
+  S.inb.busy = true; if (el) el.disabled = true;
+  try {
+    const x = await api("admin_inbox_add", nw.day === "" ? { t } : { t, day: nw.day, who: nw.who, at: nw.at });
+    nw.t = ""; inPut(x); toast(x.day ? `На ${tsDay(S.inb.d, x.day)} · ${x.who_name}` : "Добавлено в «Позже»");
+  } catch (e) { toast(e.message); if (el) el.disabled = false; }
+  finally { S.inb.busy = false; }
+};
+ACT.tsDone = async ds => {
+  const x = S.inb.d.items.find(y => y.id === ds.id); if (!x) return;
+  const was = x.done;
+  if (was) return inSet(x.id, { undo: true }, "Снова в работе");
+  x.done = { by: flMe(), at: new Date().toTimeString().slice(0, 5) }; drawInbox();
+  try { x.done = (await api("flow_task", { id: x.id, on: true })).done; rdDrop("admin_inbox"); toast("Готово"); }
+  catch (e) { x.done = was; drawInbox(); toast("Не сохранилось: " + e.message); }
+};
 // ---------- Настройка шагов смены ----------
 async function renderFlowEd() {
   setHead("Шаги смены", "что сотрудник видит на главной в день смены");
@@ -3732,8 +3824,9 @@ function renderMore() {
     venue() && canEd("edit_tk") && mod("tk") && !split() && tile("mgTk", "📋", "Техкарты", "рецепты и заготовки"),
     venue() && canEd("edit_stock") && mod("stock") && tile("mgStock", "📦", "Сток", "список и заказ"),
     venue() && canEd("edit_sched") && mod("schedule") && tile("mgSched", "🗓", "График", "править смены"),
-    canEd("edit_staff") && tile("mgStaff", "👥", "Сотрудники", feat().login ? "доступ, роли, приглашения" : "доступ и роли")]);
-  if (canFlow()) html += group("Смена", [tile("inbox", "📥", "Входящие", "раздать задачи на смену"), tile("flowEd", "🧭", "Шаги смены", "приход, открытие, закрытие")]);
+    canEd("edit_staff") && tile("mgStaff", "👥", "Сотрудники", feat().login ? "доступ, роли, приглашения" : "доступ и роли"),
+    canFlow() && tile("inbox", "📥", tasksOn() ? "Задачи на смену" : "Входящие", "раздать и проверить"),
+    canFlow() && tile("flowEd", "🧭", "Шаги смены", "приход, открытие, закрытие")]);  // у владельца оба — в «Админе»
   html += group("Моё", [
     S.me.can_hours && mod("hours") && tile("myhours", "🕒", "Мои часы", "смены по дням"),
     S.me.can_waiter && mod("waiters") && tile("waiter", "💵", "Смены и чаевые", "деньги за месяц"),
@@ -4332,6 +4425,7 @@ async function renderAdmin() {
   if (venue() && mod("schedule") && S.schedEdOk === undefined) S.schedEdOk = LS.get("schedEdOk") === true;
   const probe = venue() && mod("schedule") && !S.schedEdProbed;
   fresh("adm", "admin_overview", {}, d => { S.adm = d; drawAdminHome(); });
+  if (tasksOn() && modOn("shiftflow")) rd("admin_inbox", {}, { live: true }).then(d => { (S.inb = S.inb || { open: null }).d = d; if (view.dataset.s === "renderAdmin" && S.adm) drawAdminHome(); }).catch(() => {});  // счётчик на плитке
   // правка графика — только у заведений с шаблонной таблицей: ответ-ошибка — пункт не показываем
   if (probe) {
     S.schedEdProbed = true;
@@ -4359,7 +4453,7 @@ function drawAdminHome() {
     ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", venue() ? "Править и скрывать позиции" : "Скрыть разделы и позиции") : ""}
     ${venue() && mod("tk") ? t("aSec", "tk", "📋", split() ? "Все рецепты" : "Техкарты", split() ? "Как в таблице, по листам" : "Править рецепты и заготовки") : ""}
     ${venue() && mod("schedule") && S.schedEdOk ? t("aSec", "sched", "🗓", "График · Править смены", "Смены, люди, шаблоны") : ""}
-    ${modOn("shiftflow") ? t("aSec", "inbox", "📥", "Входящие", "Раздать задачи на смену") + t("aSec", "flowEd", "🧭", "Шаги смены", "Приход, открытие, закрытие") : ""}
+    ${modOn("shiftflow") ? t("aSec", "inbox", "📥", tasksOn() ? "Задачи на смену" : "Входящие", tasksOn() ? tsStub() : "Раздать задачи на смену", tasksOn() && S.inb && S.inb.d && tsOver(S.inb.d) > 0) + t("aSec", "flowEd", "🧭", "Шаги смены", "Приход, открытие, закрытие") : ""}
     ${t("aSec", "settings", "🛠", "Настройки бара", "Название, разделы, роли")}
     ${t("aSec", "data", "⚙️", "Данные", a.bot_online ? "бот на связи" : "бот не на связи", !a.bot_online)}
   </div>`;
@@ -6059,7 +6153,7 @@ function drawAdminPerms() {
   view.querySelectorAll("input[data-pmg]").forEach(inp => inp.addEventListener("change", () => pmSetGuest(inp.dataset.pmg, inp.dataset.pmk, inp.checked)));
 }
 /** Названия прав — словами экранов приложения. */
-const PM_T = { tk: "Рецепты и заготовки", stock: "Сток: видеть и отмечать остатки", edit_tk: "Рецепты и заготовки (добавлять, менять, удалять)", edit_stock: "Сток (бутылки, минимумы, заказ поставщикам)" };
+const PM_T = { tk: "Рецепты и заготовки", stock: "Сток: видеть и отмечать остатки", edit_tk: "Рецепты и заготовки (добавлять, менять, удалять)", edit_stock: "Сток (бутылки, минимумы, заказ поставщикам)", edit_flow: "Задачи на смену и шаги смены (раздавать, получать оповещения)" };
 const pmT = k => (cards() && PM_T[k.key]) || k.title;
 /** Кому из сотрудников можно выдать личные права: пущен, не владелец, не гость, не уволен. */
 const pmStaff = () => ((S.adm && S.adm.users) || []).filter(u => u.status === "approved" && !u.owner && !u.fired && !isGuestRoleName(u.role))
