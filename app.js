@@ -581,6 +581,10 @@ function flAtLabel(at) {
 const modOn = k => cfg().modules[k] === true;
 const canFlow = () => modOn("shiftflow") && (S.me.is_owner || canEd("edit_flow"));
 
+/** Дни недели и общие отметки шага — только сервер, приславший feat.flow_days (скрипт Google их не хранит). */
+const flDays = () => feat().flow_days === true;
+const FL_WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
+
 /** Карточка «Смена по шагам» на главной. */
 function flowCard(f) {
   const st = f.steps || [], done = st.filter(x => x.done).length;
@@ -596,13 +600,13 @@ function flowCard(f) {
     else if (x.auto === "hours") { sub = "отметь время — часы запишутся"; if (S.me.can_hours && mod("hours")) tap = `data-act="hoursForm"`; }
     else if (x.auto === "prep") { const n = (S.dash || {}).stock_to_make; sub = n ? `сделать ${n} ${plural(n, "заготовку", "заготовки", "заготовок")}` : "что сделать по стоку"; if (mod("stock")) tap = `data-act="openStock"`; }
     else if (x.auto === "stock") { const n = (S.dash || {}).stock_to_order; sub = n ? `пересчитать · заказать ${n}` : "пересчитать остатки"; if (mod("stock")) tap = `data-act="${cntOn() ? "cntOpen" : "openStock"}"`; }
-    else if (x.list && x.list.length) { sub = `чек-лист · ${listDone} из ${x.list.length}`; tap = `data-act="flOpen" data-id="${h(x.id)}"`; }
-    else sub = "отметь, когда сделано";
+    else if (x.list && x.list.length) { sub = `${x.team ? "вместе" : "чек-лист"} · ${listDone} из ${x.list.length}`; tap = `data-act="flOpen" data-id="${h(x.id)}"`; }
+    else sub = x.team ? (x.done && x.done_by ? `сделал(а) ${h(x.done_by)}` : "сделает любой на смене") : "отметь, когда сделано";
     rows += `<div class="fl-row ${x.done ? "ok" : ""}"><span class="fl-t num">${h(x.t)}</span>
       <span class="fl-pill" style="--c:${FL_COL[x.ic] || "var(--accent)"}" aria-hidden="true">${x.done ? "✓" : FL_EMO[x.ic] || "•"}</span>
       <${tap ? "button" : "div"} class="fl-tx ${x.task || x.tasks ? "from" : ""}" ${tap} ${tap.includes("flOpen") ? `aria-expanded="${!!open}"` : ""}><b>${h(x.n)}</b><small>${sub}</small></${tap ? "button" : "div"}>
       <button class="fl-ck" data-act="flMark" data-id="${h(x.id)}" role="checkbox" aria-checked="${!!x.done}" aria-label="${h(x.n)}: ${x.done ? "сделано" : "не сделано"}">${x.done ? "✓" : ""}</button></div>
-      ${open ? `<div class="fl-ol">${x.list.map((it, i) => `<button class="fl-oi ${it.done ? "on" : ""}" data-act="flItem" data-id="${h(x.id)}" data-i="${i}" role="checkbox" aria-checked="${!!it.done}"><span class="fl-ob">${it.done ? "✓" : ""}</span><span>${h(it.t)}${it.by && x.tasks ? `<small class="muted"> · ${h(it.by)}</small>` : ""}</span></button>`).join("")}</div>` : ""}`;
+      ${open ? `<div class="fl-ol">${x.list.map((it, i) => `<button class="fl-oi ${it.done ? "on" : ""}" data-act="flItem" data-id="${h(x.id)}" data-i="${i}" role="checkbox" aria-checked="${!!it.done}"><span class="fl-ob">${it.done ? "✓" : ""}</span><span>${h(it.t)}${it.by && (x.tasks || (x.team && it.done)) ? `<small class="muted"> · ${h(it.by)}</small>` : ""}</span></button>`).join("")}</div>` : ""}`;
   });
   if (!nowPut && st.length) rows += nowLine;
   return `<div class="card fl"><div class="row between small muted"><span>Смена по шагам</span><span class="num">${done} из ${st.length}</span></div>
@@ -618,12 +622,14 @@ async function flSend(undo, action, params) {
   try { await api(action, params); }
   catch (e) { undo(); flRedraw(); toast("Не сохранилось: " + e.message); }
 }
+const flMe = () => String((S.me || {}).name || "").trim().split(/\s+/)[0];
 function flRecalc(x) { if (x.list && x.list.length && !x.auto) x.done = x.list.every(i => i.done); }
 ACT.flOpen = ds => { S.flOpen = S.flOpen === ds.id ? null : ds.id; drawHome(S.dash); };
 ACT.flItem = ds => {
   const x = flStep(ds.id); if (!x) return;
   const it = x.list[+ds.i], was = it.done, wasStep = x.done;
   it.done = !was; flRecalc(x);
+  if (x.team && it.done) it.by = flMe();
   if (x.done && !wasStep) { S.flOpen = null; toast(x.tasks ? "Поручения выполнены" : `${x.n} — готово`); }
   if (x.tasks) return flSend(() => { it.done = was; x.done = wasStep; }, "flow_task", { id: it.id, on: !was });
   return flSend(() => { it.done = was; x.done = wasStep; }, "flow_mark", { step: x.id, item: +ds.i, on: !was });
@@ -631,7 +637,8 @@ ACT.flItem = ds => {
 ACT.flMark = async ds => {
   const x = flStep(ds.id); if (!x) return;
   const on = !x.done, was = x.done, prev = (x.list || []).map(i => i.done);
-  x.done = on; (x.list || []).forEach(i => i.done = on);
+  x.done = on; (x.list || []).forEach(i => { if (x.team && on && !i.done) i.by = flMe(); i.done = on; });
+  if (x.team && on) x.done_by = flMe();
   if (on) toast(x.task ? "Готово — управляющий увидит" : x.tasks ? "Поручения выполнены" : "Готово");
   const undo = () => { x.done = was; (x.list || []).forEach((i, k) => i.done = prev[k]); };
   if (x.tasks) {  // поручения — каждое отдельно (их немного)
@@ -723,23 +730,27 @@ async function renderFlowEd() {
 const feList = () => S.fe.d.steps[S.fe.st];
 const feMin = at => { const [w, m] = at.split(":"); return (w === "e" ? 10000 : 0) + +m; };
 function drawFlowEd() {
-  const f = S.fe, list = feList().slice().sort((a, b) => feMin(a.at) - feMin(b.at)), on = list.filter(x => !x.off).length;
+  const f = S.fe, list = feList().slice().sort((a, b) => feMin(a.at) - feMin(b.at) || ((a.wd || [-1])[0] - (b.wd || [-1])[0])), on = list.filter(x => !x.off).length;
   const AUTO = { hours: "часы — из «Записать часы»", prep: "заготовки — из стока", stock: "пересчёт — из стока" };
   const row = x => {
     const open = f.open === x.id, n = (x.list || []).length;
     const sub = x.auto ? AUTO[x.auto] : n ? `чек-лист · ${n} ${plural(n, "пункт", "пункта", "пунктов")}` : "без чек-листа";
     return `<div class="fe-row ${x.off ? "off" : ""}"><div class="fe-hd">
       <span class="fl-pill" style="--c:${FL_COL[x.ic] || "var(--accent)"}" aria-hidden="true">${FL_EMO[x.ic] || "•"}</span>
-      <button class="fl-tx" data-act="feOpen" data-id="${h(x.id)}" aria-expanded="${open}"><b>${h(x.n)}</b><small>${flAtLabel(x.at)} · ${sub}</small></button>
+      <button class="fl-tx" data-act="feOpen" data-id="${h(x.id)}" aria-expanded="${open}"><b>${h(x.n)}</b><small>${x.wd ? `<b class="fe-wd">${x.wd.map(d => FL_WD[d]).join(", ")}</b> · ` : ""}${flAtLabel(x.at)} · ${sub}</small></button>
       <label class="switch" title="Показывать на смене"><input type="checkbox" data-chg="feOn" data-id="${h(x.id)}" ${x.off ? "" : "checked"} aria-label="${h(x.n)}: показывать на смене"><span></span></label></div>
       ${open ? `<div class="fe-body">
         ${x.auto ? `<div class="small muted">Пункт берётся из приложения сам: ${AUTO[x.auto]}. Можно поменять название, время и значок.</div>` : ""}
         <label class="small muted">Название<input class="f" data-chg="feN" data-id="${h(x.id)}" value="${h(x.n)}" maxlength="40"></label>
         <label class="small muted">Когда<select class="f" data-chg="feAt" data-id="${h(x.id)}">${FL_AT.concat(FL_AT.includes(x.at) ? [] : [x.at]).map(o => `<option value="${o}" ${o === x.at ? "selected" : ""}>${flAtLabel(o)}</option>`).join("")}</select></label>
+        ${flDays() ? `<div class="small muted">Дни</div><div class="fe-days"><button class="chip ${x.wd ? "" : "on"}" data-act="feWd" data-id="${h(x.id)}" data-d="" aria-pressed="${!x.wd}">Каждый день</button>${FL_WD.map((t, d) =>
+          `<button class="chip ${x.wd && x.wd.includes(d) ? "on" : ""}" data-act="feWd" data-id="${h(x.id)}" data-d="${d}" aria-pressed="${!!(x.wd && x.wd.includes(d))}">${t}</button>`).join("")}</div>` : ""}
+        ${flDays() && !x.auto ? `<div class="row between"><div class="grow"><div>Отмечают вместе</div><div class="muted small">Один сделал — видят все на смене</div></div>
+          <label class="switch"><input type="checkbox" data-chg="feTeam" data-id="${h(x.id)}" ${x.team ? "checked" : ""} aria-label="Отмечают вместе"><span></span></label></div>` : ""}
         <div class="small muted">Значок</div><div class="fe-ics">${f.d.icons.filter(i => i !== "inbox").map(i => `<button class="fe-ic ${i === x.ic ? "on" : ""}" style="--c:${FL_COL[i]}" data-act="feIc" data-id="${h(x.id)}" data-i="${i}" aria-pressed="${i === x.ic}">${FL_EMO[i]}</button>`).join("")}</div>
         ${x.auto ? "" : `<div class="small muted">Чек-лист</div><div class="fe-items">${(x.list || []).map((t, i) => `<div class="fe-it"><span>${h(t)}</span>
             <button data-act="feLi" data-id="${h(x.id)}" data-i="${i}" data-op="up" ${i ? "" : "disabled"} aria-label="Выше">↑</button><button data-act="feLi" data-id="${h(x.id)}" data-i="${i}" data-op="down" ${i < n - 1 ? "" : "disabled"} aria-label="Ниже">↓</button><button data-act="feLi" data-id="${h(x.id)}" data-i="${i}" data-op="del" aria-label="Убрать «${h(t)}»">✕</button></div>`).join("")}</div>
-          <div class="row" style="gap:8px"><input class="f" id="feAdd" placeholder="Новый пункт" maxlength="60" style="flex:1"><button class="btn sm ghost" data-act="feAdd" data-id="${h(x.id)}" style="flex:none">Добавить</button></div>
+          <div class="row" style="gap:8px"><input class="f" id="feAdd" placeholder="Новый пункт" maxlength="${flDays() ? 160 : 60}" style="flex:1"><button class="btn sm ghost" data-act="feAdd" data-id="${h(x.id)}" style="flex:none">Добавить</button></div>
           <button class="btn sm danger" data-act="feDel" data-id="${h(x.id)}" style="justify-self:start">Удалить шаг</button>`}
       </div>` : ""}</div>`;
   };
@@ -761,6 +772,12 @@ async function feSave(msg) {
 }
 ACT.feSt = ds => { S.fe.st = ds.st; S.fe.open = null; drawFlowEd(); };
 ACT.feOpen = ds => { S.fe.open = S.fe.open === ds.id ? null : ds.id; drawFlowEd(); };
+ACT.feWd = ds => {
+  const x = feStep(ds.id), d = +ds.d;
+  const wd = ds.d === "" ? [] : (x.wd || []).includes(d) ? x.wd.filter(k => k !== d) : (x.wd || []).concat(d).sort();
+  if (wd.length && wd.length < 7) x.wd = wd; else delete x.wd;
+  feSave(x.wd ? "Показываем: " + x.wd.map(k => FL_WD[k]).join(", ") : "Показываем каждый день");
+};
 ACT.feIc = ds => { feStep(ds.id).ic = ds.i; feSave(); };
 ACT.feLi = ds => {
   const L = feStep(ds.id).list, i = +ds.i;
@@ -789,6 +806,7 @@ ACT.feReset = async () => {
   catch (e) { toast(e.message); }
 };
 CHG.feOn = el => { const x = feStep(el.dataset.id); if (el.checked) delete x.off; else x.off = true; feSave(x.off ? `«${x.n}» скрыт со смены` : `«${x.n}» снова на смене`); };
+CHG.feTeam = el => { const x = feStep(el.dataset.id); if (el.checked) x.team = true; else delete x.team; feSave(x.team ? "Отметка общая на всех" : "Каждый отмечает за себя"); };
 CHG.feN = el => { const x = feStep(el.dataset.id), v = el.value.replace(/\s+/g, " ").trim(); if (!v) { drawFlowEd(); toast("Название не может быть пустым"); return; } x.n = v; feSave("Сохранено"); };
 CHG.feAt = el => { const x = feStep(el.dataset.id); x.at = el.value; feSave(flAtLabel(el.value)); };
 
