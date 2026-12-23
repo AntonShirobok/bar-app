@@ -1814,7 +1814,7 @@ function tkeRead() {
   });
 }
 /** Поле «Держать на остатке»: у заготовок (лист заготовок или уже заготовка) при включённом стоке. */
-function tkeStockOn() { const b = S.tke; return !!(S.tkAdm && S.tkAdm.stock_on && (b.row ? b.pf : tkIsPfName(b.sheet))); }
+function tkeStockOn() { const b = S.tke; return (!cards() || canEd("edit_stock")) && !!(S.tkAdm && S.tkAdm.stock_on && (b.row ? b.pf : tkIsPfName(b.sheet))); }
 /** Единица стока для заготовки: из стока, а пока строки нет — по ингредиентам (мл → л, г → кг). */
 function tkeStockUnit() {
   const b = S.tke, first = (b.v.ing.find(i => i.unit && i.unit.trim()) || {}).unit || "мл";
@@ -1975,7 +1975,7 @@ function tkeLabel(row) {
   const other = adm.stock_items.find(y => [y.name].concat(y.alias || []).some(a => tkeBare(a) === tkeBare(name)));
   lb.className = "tke-sm small muted";
   lb.innerHTML = other ? `⚠ «${h(other.name)}» в стоке в другой единице (${h(other.unit)})`
-    : `не в стоке <button class="btn ghost sm" data-act="tkeStock" data-i="${row.dataset.i}">＋ В сток</button>`;
+    : cards() && !canEd("edit_stock") ? "не в стоке" : `не в стоке <button class="btn ghost sm" data-act="tkeStock" data-i="${row.dataset.i}">＋ В сток</button>`;
 }
 function tkeDdClose(row) {
   const dd = row.querySelector(".tke-dd");
@@ -6050,14 +6050,17 @@ function drawAdminPerms() {
   const pm = S.pm, groups = pm.groups.map(g => ({ ...g, keys: pm.keys.filter(k => k.group === g.key) })).filter(g => g.keys.length);
   const sw = (r, k) => `<label class="switch"><input type="checkbox" data-pmr="${h(r)}" data-pmk="${k}" ${pm.table[r] && pm.table[r][k] ? "checked" : ""}><span></span></label>`;
   const table = `<div class="card pm-wide"><div class="pm-scroll"><table class="t pm-t"><tr><th rowspan="2">Роль</th>${groups.map(g => `<th class="pm-g" colspan="${g.keys.length}">${h(g.title)}</th>`).join("")}</tr>
-    <tr>${groups.flatMap(g => g.keys).map(k => `<th class="pm-k">${h(k.title)}</th>`).join("")}</tr>
+    <tr>${groups.flatMap(g => g.keys).map(k => `<th class="pm-k">${h(pmT(k))}</th>`).join("")}</tr>
     ${pm.roles.map(r => `<tr><td><b>${h(r)}</b></td>${groups.flatMap(g => g.keys).map(k => `<td class="pm-c">${sw(r, k.key)}</td>`).join("")}</tr>`).join("")}</table></div></div>`;
   const roleCards = `<div class="pm-cards">${pm.roles.map(r => `<div class="card"><h2>${h(r)}</h2>${groups.map(g => `<div class="mgroup">${h(g.title)}</div>
-    <div class="list" style="margin:0">${g.keys.map(k => `<div class="item"><div class="grow t">${h(k.title)}</div>${sw(r, k.key)}</div>`).join("")}</div>`).join("")}</div>`).join("")}</div>`;
+    <div class="list" style="margin:0">${g.keys.map(k => `<div class="item"><div class="grow t">${h(pmT(k))}</div>${sw(r, k.key)}</div>`).join("")}</div>`).join("")}</div>`).join("")}</div>`;
   view.innerHTML = `<div class="muted small" style="margin:0 4px 10px">«Видит» — что открывается роли в приложении. «Может править» — какие экраны админки роль получает в «Ещё → Управление». Деньги, настройки и права остаются только у владельца. ${cards() ? "" : "Исключения для одного человека — в его карточке."}</div>${pmPeopleCard()}${cards() ? '<h2 class="pm-h">Права ролей</h2>' : ""}${table}${roleCards}${guestPermsCard()}`;
   view.querySelectorAll("input[data-pmr]").forEach(inp => inp.addEventListener("change", () => pmSetRole(inp.dataset.pmr, inp.dataset.pmk, inp.checked)));
   view.querySelectorAll("input[data-pmg]").forEach(inp => inp.addEventListener("change", () => pmSetGuest(inp.dataset.pmg, inp.dataset.pmk, inp.checked)));
 }
+/** Названия прав — словами экранов приложения. */
+const PM_T = { tk: "Рецепты и заготовки", stock: "Сток: видеть и отмечать остатки", edit_tk: "Рецепты и заготовки (добавлять, менять, удалять)", edit_stock: "Сток (бутылки, минимумы, заказ поставщикам)" };
+const pmT = k => (cards() && PM_T[k.key]) || k.title;
 /** Кому из сотрудников можно выдать личные права: пущен, не владелец, не гость, не уволен. */
 const pmStaff = () => ((S.adm && S.adm.users) || []).filter(u => u.status === "approved" && !u.owner && !u.fired && !isGuestRoleName(u.role))
   .sort((a, b) => (pmDiff(b).length > 0) - (pmDiff(a).length > 0) || String(a.name).localeCompare(String(b.name), "ru"));
@@ -6067,7 +6070,7 @@ function pmDiff(u) {
   return S.pm.keys.filter(k => k.key in ov && ov[k.key] !== !!base[k.key]).map(k => ({ k, on: ov[k.key] }));
 }
 /** «Меню бара и кухни» → «правит меню бара и кухни»: в двух группах есть права с одинаковым названием. */
-const pmName = k => (k.group === "edit" ? "правка: " : "") + k.title.replace(/\s*\(.*\)$/, "").toLowerCase();
+const pmName = k => (k.group === "edit" ? "правка: " : "") + pmT(k).replace(/\s*\(.*\)$/, "").toLowerCase();
 const pmDiffText = d => d.map(x => (x.on ? "＋ " : "− ") + pmName(x.k)).join(" · ");
 function pmPeopleCard() {
   if (!cards()) return "";
@@ -6093,7 +6096,7 @@ function drawPmPerson() {
   view.innerHTML = `<p class="muted" style="margin:4px 6px 12px">Переключатели действуют только на этого человека и сохраняются сразу. Он увидит изменения, когда откроет приложение заново.</p>
     ${pm.groups.map(g => { const ks = pm.keys.filter(k => k.group === g.key); return ks.length ? `<div class="card"><h2>${h(g.title)}</h2>${ks.map(k => {
       const own = d.some(x => x.k.key === k.key), on = k.key in ov ? ov[k.key] : !!base[k.key];
-      return `<label class="pm-row"><span class="grow"><b>${h(k.title)}</b>${own ? `<small class="pm-d">лично · у роли ${base[k.key] ? "есть" : "нет"}</small>` : ""}</span><span class="switch"><input type="checkbox" data-pmp="${k.key}" ${on ? "checked" : ""}><span></span></span></label>`; }).join("")}</div>` : ""; }).join("")}
+      return `<label class="pm-row"><span class="grow"><b>${h(pmT(k))}</b>${own ? `<small class="pm-d">лично · у роли ${base[k.key] ? "есть" : "нет"}</small>` : ""}</span><span class="switch"><input type="checkbox" data-pmp="${k.key}" ${on ? "checked" : ""}><span></span></span></label>`; }).join("")}</div>` : ""; }).join("")}
     <p class="muted small" style="margin:0 6px 12px">Деньги, настройки бара и сами права остаются только у владельца.</p>
     ${Object.keys(ov).length ? '<button class="btn ghost" data-act="pmReset">Вернуть как у роли</button>' : ""}`;
   view.querySelectorAll("input[data-pmp]").forEach(i => i.addEventListener("change", async () => {
@@ -6711,7 +6714,7 @@ function drawUserPerms() {
   }
   const base = pm.table[u.role] || {}, ov = pm.users[String(u.id)] || {}, n = Object.keys(ov).length;
   const row = k => { const st = k.key in ov ? (ov[k.key] ? "1" : "0") : "";
-    return `<div class="pm-u"><div class="grow"><div class="t">${h(k.title)}</div><div class="muted small">у роли: ${base[k.key] ? "да" : "нет"}</div></div>
+    return `<div class="pm-u"><div class="grow"><div class="t">${h(pmT(k))}</div><div class="muted small">у роли: ${base[k.key] ? "да" : "нет"}</div></div>
       <div class="seg pm-seg">${[["", "Как у роли"], ["1", "Да"], ["0", "Нет"]].map(([v, t]) => `<button data-act="uPerm" data-id="${u.id}" data-k="${k.key}" data-v="${v}" class="${st === v ? "on" : ""}">${t}</button>`).join("")}</div></div>`; };
   box.innerHTML = `<div class="card"><h2>🔑 Права: как у роли${n ? ` · исключения: ${n}` : ""}</h2>
     <div class="muted small" style="margin-bottom:6px">${u.role ? `Роль «${h(u.role)}».` : "Роль не назначена."} «Да» и «Нет» — только для этого человека, поверх роли. Меняется сразу.</div>
