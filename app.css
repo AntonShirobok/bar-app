@@ -1205,6 +1205,10 @@ div.fl-tx { cursor: default; }
 .tk-out .chip { min-height: 40px; }
 .tke-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .tke-sp .tke-l1 { grid-template-columns: minmax(0, 1fr) 84px 62px; } .tke-sp .tke-l1 .tke-u { padding-left: 6px; padding-right: 6px; text-align: center; }
+.stk-u2 { min-width: 14px; margin-left: -4px; } .item.stk .grow { overflow-wrap: anywhere; }
+.stk-low { color: var(--warn); font-weight: 600; }
+.item.stk[hidden], .stk-sec[hidden] { display: none !important; }
+.cf input.f.t2m-p.skf-v { width: 68px; text-align: center; }
 .tke-more { margin-top: 10px; gap: 8px; flex-wrap: wrap; }
 :root .card .tke-more.row .btn.ghost.sm, :root[data-look="new"] .card .tke-more.row .btn.ghost.sm { flex: 1 1 130px; width: auto; height: auto; min-height: 44px; padding: 0 14px; border-radius: 14px; white-space: nowrap; }
 .tke-sp .tke-u::-webkit-calendar-picker-indicator { display: none !important; }
