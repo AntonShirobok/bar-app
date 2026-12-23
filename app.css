@@ -1129,7 +1129,8 @@ div.fl-tx { cursor: default; }
 :root[data-look="new"] .monthnav { margin-bottom: 12px; }
 :root[data-look="new"] .monthnav button { background: var(--card); font-size: 20px; line-height: 1; }
 :root[data-look="new"] .stat { padding: 10px 0; border-top-color: var(--line); }
-:root[data-look="new"] .card .btn.sm.ghost { background: var(--card2); border-radius: 50%; width: 38px; min-height: 38px; padding: 0; }
+:root[data-look="new"] .card .btn.sm.ghost { background: var(--card2); border-radius: 19px; width: auto; min-width: 38px; min-height: 38px; padding: 0 12px; }
+:root[data-look="new"] .card .btn.sm.ghost[aria-label] { border-radius: 50%; width: 38px; padding: 0; }  /* только значок: стрелка, крестик */
 :root[data-look="new"] .wslide .num[style*="font-size:22px"] { font-size: 28px !important; letter-spacing: -.02em; }
 /* ===== компьютер, новый вид: боковое меню, шапка, график недели таблицей ===== */
 .nl-brand, .nl-meb { display: none; }
@@ -1202,6 +1203,13 @@ div.fl-tx { cursor: default; }
 .tk-st.on { color: var(--ok); }
 .tk-st.off { color: var(--warn); }
 .tk-out .chip { min-height: 40px; }
+.tke-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tke-sp .tke-l1 { grid-template-columns: minmax(0, 1fr) 84px 62px; } .tke-sp .tke-l1 .tke-u { padding-left: 6px; padding-right: 6px; text-align: center; }
+.tke-more { margin-top: 10px; gap: 8px; flex-wrap: wrap; }
+:root .card .tke-more.row .btn.ghost.sm, :root[data-look="new"] .card .tke-more.row .btn.ghost.sm { flex: 1 1 130px; width: auto; height: auto; min-height: 44px; padding: 0 14px; border-radius: 14px; white-space: nowrap; }
+.tke-sp .tke-u::-webkit-calendar-picker-indicator { display: none !important; }
+.tke-more select.f { flex: 1 1 130px; width: auto; min-height: 44px; }
+.nl-start { text-align: center; } .nl-start .empty { padding: 14px 12px 4px; color: var(--text); }
 .btn.cf-btn { min-height: 44px; margin-top: 8px; }
 .cf input.f, .cf select.f, .cf textarea.f { width: 100%; min-height: 44px; font-size: 16px; }
 .cf-sum { min-height: 44px; line-height: 44px; cursor: pointer; color: var(--link); font-weight: 600; }

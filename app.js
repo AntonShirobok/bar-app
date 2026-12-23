@@ -1296,6 +1296,8 @@ ACT.calendar = async (ds, el) => {
 // Только сервер, приславший feat.cards: бары на скрипте Google всё это не видят.
 const cards = () => feat().cards === true;
 const menuEd = () => cards() && mod("menu") && canEd("edit_menu");
+/** Напитки с рецептами живут в «Меню», «Тех. карты» — только заготовки. Нет раздела «Меню» или сервер старый — всё по-прежнему. */
+const split = () => cards() && mod("menu") && mod("tk");
 const priceOk = s => /[1-9]/.test(String(s)) && !String(s).trim().startsWith("-");
 const priceText = p => typeof p === "number" ? money(p) : String(p || "").trim() ? String(p).replace(/\s*₽/g, "").trim() + " ₽" : "";
 const itemPrice = i => i.price ? money(i.price) : priceText(i.price_text);
@@ -1373,14 +1375,14 @@ const t2mAll = () => tkAddable(tkMenuMap() || new Map());
 const t2mShown = () => t2mAll().filter(r => !S.t2m.q.trim() || norm(r.name).includes(norm(S.t2m.q.trim())));
 function renderTkToMenu() {
   const st = S.t2m;
-  setHead("Из техкарт", "заготовки сюда не попадают");
+  setHead(split() ? "Добавить в меню" : "Из техкарт", split() ? "рецепты, которых в меню ещё нет" : "заготовки сюда не попадают");
   if (!S.tk || !S.amEdit || !S.amData) {
     loading();
     const nav = S.nav;
     Promise.all([loadTK(), loadTkMenu()]).then(() => { if (nav === S.nav && S.amEdit && S.amData) renderTkToMenu(); else if (nav === S.nav) view.innerHTML = empty("😕", "Меню сейчас не открылось"); }).catch(e => { if (nav === S.nav) fail(e); });
     return;
   }
-  if (!t2mAll().length) { view.innerHTML = '<div class="card"><h3>Всё в меню</h3><div class="muted">Новые техкарты появятся здесь сами.</div></div>'; return; }
+  if (!t2mAll().length) { view.innerHTML = '<div class="card"><h3>Всё в меню</h3><div class="muted">Новые рецепты появятся здесь сами.</div></div>'; return; }
   const secs = S.amEdit.sections;
   if (st.sec !== "new" && !secs.some(s => String(s.row) === st.sec)) st.sec = secs.length ? String(secs[0].row) : "new";
   view.innerHTML = `<div class="card cf">
@@ -1388,7 +1390,7 @@ function renderTkToMenu() {
       <input class="f" id="t2mNew" maxlength="120" autocomplete="off" placeholder="Название раздела" aria-label="Название нового раздела" value="${h(st.newName)}" ${st.sec === "new" ? "" : "hidden"} style="margin-top:8px">
       <label class="l" for="t2mSame">Цена всем отмеченным, ₽</label><input class="f num" id="t2mSame" inputmode="decimal" maxlength="20" autocomplete="off" placeholder="750" value="${h(st.same)}">
     </div>
-    <input class="search" id="t2mQ" type="search" placeholder="Поиск по названию" aria-label="Поиск коктейля" autocomplete="off" value="${h(st.q)}">
+    <input class="search" id="t2mQ" type="search" placeholder="Поиск по названию" aria-label="Поиск напитка" autocomplete="off" value="${h(st.q)}">
     <button class="btn ghost cf-btn" data-act="t2mAll" id="t2mAllBtn"></button>
     <div class="card cf" id="t2mList"></div>
     <div class="t2m-bar"><div class="muted small" id="t2mNeed" aria-live="polite"></div><button class="btn" data-act="t2mAdd" id="t2mGo"></button></div>`;
@@ -1400,7 +1402,7 @@ function renderTkToMenu() {
     if (!v) return;
     if (!priceOk(v)) return toast("Цена — число, например 750");
     const list = t2mAll().filter(r => st.sel.has(r.name));
-    if (!list.length) return toast("Сначала отметь коктейли");
+    if (!list.length) return toast("Сначала отметь напитки");
     list.forEach(r => { st.price[r.name] = v; });
     t2mDraw();
     toast("Цена поставлена всем отмеченным");
@@ -1433,7 +1435,7 @@ function t2mFoot() {
     const r = shown[Number(row.dataset.i)];
     row.querySelector(".t2m-p").classList.toggle("need", st.sel.has(r.name) && !priceOk(st.price[r.name] || ""));
   });
-  $("#t2mNeed").textContent = !sel.length ? "Отметь коктейли" : bad ? `Без цены: ${bad}. Поставь цену или сними отметку` : "Все цены стоят";
+  $("#t2mNeed").textContent = !sel.length ? "Отметь напитки" : bad ? `Без цены: ${bad}. Поставь цену или сними отметку` : "Все цены стоят";
   const go = $("#t2mGo");
   go.textContent = st.busy ? "Добавляю…" : sel.length ? `Добавить ${sel.length} в меню` : "Добавить в меню";
   go.disabled = !!st.busy || !sel.length || bad > 0;
@@ -1481,6 +1483,7 @@ async function loadTK(live) {
   return S.tk;
 }
 async function renderTK() {
+  if (split()) return renderPreps();
   setHead("Тех. карты");
   if (!S.tk) loading();
   let d;
@@ -1500,10 +1503,50 @@ async function renderTK() {
   $("#tkq").addEventListener("input", e => { f.q = e.target.value; drawTKList(); view.querySelectorAll('[data-act="tkSheet"]').forEach(c => c.classList.toggle("on", !f.q && Number(c.dataset.i) === f.sheet)); });
   drawTKList();
 }
+/** «Заготовки»: то, что готовят заранее; рецепты напитков — в «Меню». */
+async function renderPreps() {
+  setHead("Заготовки");
+  if (!S.tk) loading();
+  const nav = S.nav;
+  try { await loadTK(true); } catch (e) { return nav === S.nav ? fail(e) : null; }
+  await stkLoadForTK();
+  if (nav !== S.nav) return;
+  const f = S.tkf, any = S.tk.recipes.some(isPrepCard);
+  if (S.tkAdm && any) $("#headAct").innerHTML = '<button class="ed-btn" data-act="prepNew">＋ Заготовка</button>';
+  if (!any) {
+    view.innerHTML = `<div class="card nl-start">${empty("🧪", "<b>Заготовок пока нет</b>")}<div class="muted">Здесь всё, что готовят заранее: сиропы, премиксы, соки. Приложение подскажет, что пора сделать, и пересчитает рецепт на нужный объём.</div>
+      ${S.tkAdm ? '<button class="btn cf-btn" data-act="prepNew">Добавить первую заготовку</button>' : ""}</div>`;
+    return;
+  }
+  view.innerHTML = `<div class="muted small" style="margin:0 4px 10px">Премиксы, сиропы, соки — то, что готовят заранее.</div><input class="search" id="tkq" type="search" placeholder="Название или состав" aria-label="Поиск заготовки" autocomplete="off" value="${h(f.q)}"><div id="tkList"></div>`;
+  $("#tkq").addEventListener("input", e => { f.q = e.target.value; drawTKList(); });
+  drawTKList();
+}
+/** Поиск по названию и составу: все слова запроса должны найтись. */
+function tkHit(r, q) { const hay = norm(r.name + " " + r.ing.map(i => i.name).join(" ")); return norm(q).split(/\s+/).filter(Boolean).every(w => hay.includes(w)); }
+function drawPreps() {
+  const q = S.tkf.q.trim(), list = S.tk.recipes.filter(r => isPrepCard(r) && tkHit(r, q)), groups = new Map();
+  list.forEach(r => {
+    const sh = tkSheetOf(r), g = !sh.pf ? "Другие заготовки" : r.section || String(sh.title || "").replace(/^[^0-9a-zа-яё]+/i, "") || "Заготовки";
+    groups.set(g, (groups.get(g) || []).concat(r));
+  });
+  $("#tkList").innerHTML = (q ? "" : prepBlock()) + (list.length ? [...groups].map(([g, rs]) => tkGroup(g, rs, () => "")).join("") : `<div class="card">${empty("🔍", "Ничего не нашлось")}</div>`);
+  stkBind();
+}
+/** Группа рецептов списком; mark — что показать под названием. */
+function tkGroup(g, rs, mark) {
+  const sub = r => h(r.ing.slice(0, 4).map(i => i.name).join(", ")) + (r.ing.length > 4 ? "…" : "");
+  return newLook() && !wide()
+    ? `<div class="nl-sect2">${h(g)} · ${rs.length}</div>${tkCells(rs, mark)}`
+    : `<div class="card"><h2>${h(g)} · ${rs.length}</h2><div class="list">${rs.map(r => `<div class="item tap chev" data-act="recipe" data-id="${r.id}"><div class="grow"><div class="t">${r.pf ? "🧪 " : ""}${h(r.name)} ${badge(r)}</div>${mark(r)}<div class="s">${sub(r)}</div></div></div>`).join("")}</div></div>`;
+}
+const tkCells = (rs, mark) => `<div class="nl-list">${rs.map(r => `<button class="nl-cell" data-act="recipe" data-id="${r.id}"><span class="nl-sq">${nlSvg(isPrepCard(r) ? "flask" : "cocktail")}</span><span class="nl-tx"><b>${h(r.name)} ${badge(r)}</b>${mark(r)}
+  <small>${h(r.ing.slice(0, 4).map(i => i.name).join(", "))}${r.ing.length > 4 ? "…" : ""}</small></span><span class="nl-chev">${nlSvg("right")}</span></button>`).join("")}</div>`;
 function norm(s) { return s.toLowerCase().replace(/ё/g, "е"); }
 /** 1 заявка, 2 заявки, 5 заявок */
 function plural(n, one, few, many) { const a = n % 100, b = n % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b > 1 && b < 5 ? few : many; }
 function drawTKList() {
+  if (split()) return drawPreps();
   const d = S.tk, f = S.tkf;
   const map = tkMenuMap();
   let list;
@@ -1611,6 +1654,8 @@ function renderRecipe(id, calc) {
   const ed = tkAdmFind(r.name);
   if (cards()) {
     if (ed || (menuEd() && !isPrepCard(r) && S.amEdit && S.amData && (mx || isCocktail(r)))) html += `<button class="btn ghost cf-btn" data-act="cardEdit" data-id="${r.id}">${nlSvg("pencil")} Изменить</button>`;
+    if (split() && map && menuEd() && S.amEdit && S.amData) html += inMenu ? `<button class="btn ghost cf-btn" data-act="rcpMenu" data-id="${r.id}" data-hide="1">Убрать из меню</button>`
+      : `<button class="btn cf-btn" data-act="rcpMenu" data-id="${r.id}">${mx ? "Вернуть в меню" : "Поставить цену и добавить в меню"}</button>`;
   } else if (ed) html += `<button class="btn ghost sm" style="margin-top:8px" data-act="tkEdit" data-from="recipe" data-sheet="${h(ed.sh.name)}" data-row="${ed.rec.row}">✎ Править</button>`;
   if (r.allergens.length) html += `<div style="margin-top:8px">${r.allergens.map(a => `<span class="tag warn">${h(S.tk.allergen_titles[a])}</span>`).join(" ")}
     ${r.allergens_checked ? "" : '<span class="muted small">— подсказка, не проверено</span>'}</div>`;
@@ -1643,6 +1688,25 @@ function renderRecipe(id, calc) {
     replaceTop(() => renderRecipe(id, { ...c, n: v > 0 ? v : 1, note: "" }));
   });
 }
+/** С карточки: убрать напиток из меню (рецепт и цена остаются) или вернуть. */
+ACT.rcpMenu = async (ds, el) => {
+  const r = byId(ds.id), hide = !!ds.hide, p = S.rcpPos && S.rcpPos.id === ds.id ? S.rcpPos : null;
+  if (!r) return;
+  el.disabled = true;
+  const nav = S.nav;
+  try {
+    await loadTkMenu();
+    const es = menuEntries(S.amEdit, S.amData).filter(e => tkeKey(e.tk) === tkeKey(r.name));
+    const e = es.find(x => p && x.it.name === p.name && x.sec === p.section) || es.find(x => x.on === hide) || es[0];
+    if (!e) return nav === S.nav ? t2mStart(r.name) : null;
+    if (!hide && e.secHidden) { el.disabled = false; return toast(`Раздел «${e.sec}» скрыт целиком — включи его в «Меню» → «Изменить»`); }
+    if (!hide && !priceOk(e.it.price)) return nav === S.nav ? ACT.cardEdit({ id: ds.id }) : null;
+    await api("admin_menu_hide", { kind: "i", key: "bar|" + e.sec + "|" + e.it.name, hide });
+    await menuApply(S.amEdit);
+    toast(hide ? "Убрано из меню. Рецепт — внизу «Меню», в блоке «Не в меню»" : "Снова в меню");
+    if (nav === S.nav) replaceTop(() => renderRecipe(ds.id));
+  } catch (err) { toast(err.message); el.disabled = false; }
+};
 ACT.calcMode = ds => {
   const r = byId(ds.id), ps = packetSize(r);
   const n = ds.m === "ml" ? (r.yield || 1000) : ds.m === "pack" ? (r.packets || 1) : ds.m === "port" ? Math.round((r.yield || 0) / (r.portion || 1)) || 10 : 1;
@@ -1669,13 +1733,16 @@ function tkeVals(rec) {
     ing: rec.ing.map(i => ({ name: i.name, amount: nz(i.amount), unit: i.unit || "", per: i.per, oa: i.amount,
       sm0: i.stock_match === undefined ? undefined : i.stock_match, n0: i.name, u0: i.unit || "" })) };
 }
-function tkeOpen(sheet, row, from) {
+/** mk — листа ещё нет, заведём при сохранении; menu — что поставить в блоке «Меню» новому напитку. */
+function tkeOpen(sheet, row, from, mk, menu) {
   const sh = S.tkAdm && S.tkAdm.sheets.find(s => s.name === sheet), rec = row && sh ? sh.recipes.find(r => r.row === row) : null;
-  if (!sh || (row && !rec)) return toast("Техкарты изменились — обнови экран");
+  if (!S.tkAdm || (!sh && !mk) || (row && !rec)) return toast("Техкарты изменились — обнови экран");
   const v = rec ? tkeVals(rec)
     : { name: "", marker: "", yield: "", portion: "", packets: "", method: "", stock_need: "", stock_unit: "", ing: [tkeBlank()] };
   S.tke = { sheet, row: row || null, was: rec ? rec.name : "", from, v, pf: !!(rec && rec.pf), stock_row: rec && rec.stock ? rec.stock.row : null, oy: rec ? rec.yield : null, op: rec ? rec.portion : null };
   if (menuEd() && S.amEdit && S.amData) S.tke.m = tkeMenuInit(rec ? rec.name : "");
+  S.tke.mk = !sh;
+  if (menu && S.tke.m) Object.assign(S.tke.m.v, menu);
   push(renderTkForm);
 }
 ACT.tkEdit = async ds => {
@@ -1693,6 +1760,24 @@ ACT.cardEdit = async ds => {
   if (!x || !x.e) return t2mStart(r.name);  // в меню ещё нет — сразу ставим цену
   S.bm = { kind: "item", row: x.e.it.row, sec: x.e.sc.row, sk: "", was: x.e.it.name, v: x.e.it };
   push(renderBarMenuForm);
+};
+/** Что открывает «Добавить» в разделе меню: напиток с рецептом, а без права на рецепты — просто позиция. */
+const drinkAct = () => split() && S.tkAdm ? "drinkNew" : "bmItem";
+ACT.prepNew = () => {
+  if (!S.tkAdm) return;
+  const sh = S.tkAdm.sheets.find(s => tkIsPfName(s.name) && !s.hidden) || S.tkAdm.sheets.find(s => tkIsPfName(s.name));
+  tkeOpen(sh ? sh.name : "ТК Заготовки", 0, "list", !sh);
+};
+ACT.drinkNew = async ds => {
+  const nav = S.nav;
+  if (cards()) await loadTkMenu().catch(() => {});
+  if (nav !== S.nav || !S.tkAdm) return;
+  const sc = ds.sec && S.amEdit ? S.amEdit.sections.find(x => String(x.row) === ds.sec) : null;
+  if (ds.sec && !sc) return toast("Меню изменилось — обнови экран");
+  // лист таблицы человеку не важен: одноимённый с разделом, иначе первый обычный
+  const drinks = S.tkAdm.sheets.filter(s => !tkIsPfName(s.name) && !s.hidden), bare = s => tkeKey(s.name.replace(/^ТК\s*/i, ""));
+  const sh = (sc && drinks.find(s => bare(s) === tkeKey(sc.name))) || drinks[0];
+  tkeOpen(sh ? sh.name : "ТК Напитки", 0, "list", !sh, sc ? { on: true, sec: String(sc.row), secName: sc.name } : null);
 };
 ACT.tkNew = async ds => {
   if (cards()) await loadTkMenu().catch(() => {});
@@ -1715,6 +1800,7 @@ function tkeRead() {
     b.m.en = $("#tkeEnBox").open;
   }
   if ($("#tkeSheet")) b.sheet = g("tkeSheet");
+  if ($("#tkeRare")) b.rare = $("#tkeRare").open;
   Object.assign(b.v, { name: g("tkeName"), marker: g("tkeMarker"), yield: g("tkeYield"), portion: g("tkePortion"), packets: g("tkePackets"), method: g("tkeMethod"), stock_need: $("#tkeNeed") ? g("tkeNeed") : b.v.stock_need });
   view.querySelectorAll(".tke-ing").forEach(row => {
     const i = b.v.ing[Number(row.dataset.i)];
@@ -1751,6 +1837,30 @@ function tkeRow(i, n, total, pf) {
       <span class="grow"></span>
       <span class="tke-ctl"><button class="btn ghost sm" data-act="tkeMove" data-i="${n}" data-d="-1" ${n === 0 ? "disabled" : ""} aria-label="Выше">↑</button><button class="btn ghost sm" data-act="tkeMove" data-i="${n}" data-d="1" ${n === total - 1 ? "disabled" : ""} aria-label="Ниже">↓</button><button class="btn ghost sm" data-act="tkeDelIng" data-i="${n}" aria-label="Убрать">✕</button></span></div></div>`;
 }
+/** Форма, когда напитки в «Меню»: сперва главное, редкие поля — под «Дополнительно». */
+function tkeSplitHtml(fld, pf) {
+  const b = S.tke, v = b.v, adm = S.tkAdm, drink = tkeCocktail(), pfs = adm.sheets.filter(s => tkIsPfName(s.name));
+  setHead(b.row ? b.was : drink ? "Новый напиток" : "Новая заготовка", b.row ? "правка" : "");
+  const group = !drink && !b.row && !b.mk && pfs.length > 1 ? `<label class="l" for="tkeSheet">Группа</label><select class="f" id="tkeSheet">${pfs.map(s => `<option value="${h(s.name)}" ${s.name === b.sheet ? "selected" : ""}>${h(s.name.replace(/^ТК\s*/i, ""))}</option>`).join("")}</select>` : "";
+  const stock = `<div id="tkeStockBox" ${tkeStockOn() ? "" : "hidden"}><label class="l" for="tkeNeed">Держать на остатке</label>
+      <div class="row" style="gap:8px"><input class="f num" id="tkeNeed" inputmode="decimal" autocomplete="off" placeholder="0" value="${h(v.stock_need)}" style="max-width:120px"><span class="muted" id="tkeNeedU">${h(tkeStockUnit())}</span></div>
+      <div class="muted small" style="margin-top:6px">Сколько должно быть к закрытию. По этому числу бармены видят, что пора сделать. Пусто — не держим.</div></div>`;
+  const yld = fld("tkeYield", drink ? "Выход" : "Сколько получается по рецепту", v.yield, 'inputmode="decimal" placeholder="1000"');
+  const rare = `<label class="l" for="tkeMarker">Пометка</label><select class="f" id="tkeMarker">${[["", "нет"], ["NEW", "NEW — новинка"], ["вывод", "вывод — убираем"]].map(([k, t]) => `<option value="${k}" ${v.marker === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+      ${drink ? yld : ""}<div class="tke-2"><div>${fld("tkePortion", "Порция", v.portion, 'inputmode="decimal"')}</div><div>${fld("tkePackets", "Пакеты", v.packets, 'inputmode="decimal"')}</div></div>`;
+  return `<div class="card cf">${fld("tkeName", "Название", v.name, `maxlength="120" placeholder="${drink ? "Например, Банановый" : "Например, Имбирный сироп"}"`)}${group}${drink ? "" : yld + stock}</div>
+  ${drink ? tkeMenuBlocks() : ""}
+  <div class="card tke-sp"><h2>Состав</h2>${v.ing.map((i, n) => tkeRow(i, n, v.ing.length, pf)).join("")}
+    <div class="row tke-more"><button class="btn ghost sm" data-act="tkeAdd">＋ Ингредиент</button>
+      <select class="f" id="tkePfAdd" aria-label="Добавить заготовку" ${adm.pf.length ? "" : "hidden"}><option value="">＋ Заготовка…</option>${adm.pf.map(x => `<option>${h(x)}</option>`).join("")}</select></div>
+    ${drink && !b.row && b.m ? '<div class="muted small" style="margin-top:8px">Пиво, вино и другое без рецепта: состав можно не заполнять.</div>' : ""}</div>
+  <div class="card cf"><label class="l" for="tkeMethod">Приготовление</label><textarea class="f" id="tkeMethod" rows="4" maxlength="1000" placeholder="Каждый шаг с новой строки">${h(v.method)}</textarea>
+    <details id="tkeRare" ${b.rare ? "open" : ""}><summary class="cf-sum">Дополнительно</summary>${rare}</details></div>
+  <div class="card"><button class="btn" style="width:100%" data-act="tkeSave">Сохранить</button>
+    ${drink && b.m && !b.m.row ? '<div class="muted small" style="margin-top:8px">Фото можно добавить после сохранения.</div>' : ""}
+    ${b.row ? `<button class="btn danger" style="margin-top:10px" data-act="tkeDel">Удалить ${drink ? "рецепт" : "заготовку"}</button>` : ""}</div>
+  <datalist id="tkeUnits">${TK_UNITS.map(x => `<option value="${x}">`).join("")}</datalist>`;
+}
 function renderTkForm() {
   const b = S.tke, v = b.v, adm = S.tkAdm;
   if (!adm) { view.innerHTML = empty("😕", "Правка недоступна"); return; }
@@ -1761,7 +1871,7 @@ function renderTkForm() {
     ${fld("tkeName", "Название", v.name, 'maxlength="120" placeholder="Например, Негрони"')}`, menu = tkeMenuBlocks();
   if (menu && b.row) setHead(b.was, "правка");
   // единая карточка: сперва название, потом фото и меню, ниже рецепт; без неё форма прежняя
-  view.innerHTML = `${menu ? `<div class="card cf">${top}</div>${menu}` : ""}<div class="card">
+  view.innerHTML = split() ? tkeSplitHtml(fld, pf) : `${menu ? `<div class="card cf">${top}</div>${menu}` : ""}<div class="card">
     ${menu ? "<h2>Рецепт</h2>" : top}
     <label class="l" for="tkeMarker">Пометка</label><select class="f" id="tkeMarker">${[["", "нет"], ["NEW", "NEW — новинка"], ["вывод", "вывод — убираем"]].map(([k, t]) => `<option value="${k}" ${v.marker === k ? "selected" : ""}>${t}</option>`).join("")}</select>
     <div class="tke-3"><div>${fld("tkeYield", "Выход", v.yield, 'inputmode="decimal"')}</div><div>${fld("tkePortion", "Порция", v.portion, 'inputmode="decimal"')}</div><div>${fld("tkePackets", "Пакеты", v.packets, 'inputmode="decimal"')}</div></div>
@@ -1976,14 +2086,14 @@ function tkeMenuBlocks() {
   if (!m || !S.amEdit) return "";
   const v = m.v, secs = S.amEdit.sections;
   return `<div id="tkeMenuBox" class="cf" ${tkeCocktail() ? "" : "hidden"}>
-    ${S.amEdit.photos ? `<div class="card"><h2>Фото</h2><div id="tkePhoto">${tkePhotoHtml()}</div></div>` : ""}
+    ${S.amEdit.photos && !(split() && !m.row) ? `<div class="card"><h2>Фото</h2><div id="tkePhoto">${tkePhotoHtml()}</div></div>` : ""}
     <div class="card"><h2>Меню</h2>
       <label class="tke-sw"><span class="grow"><b>В меню</b><small class="muted" id="tkeOnSub"></small></span><span class="switch"><input type="checkbox" id="tkeOn" aria-label="В меню" ${v.on ? "checked" : ""}><span></span></span></label>
       ${m.secHidden ? '<div class="muted small">Раздел скрыт целиком — гости пока не видят.</div>' : ""}
       <div id="tkeMenuF" ${v.on ? "" : "hidden"}>
         <label class="l" for="tkePrice">Цена, ₽</label><input class="f num" id="tkePrice" inputmode="decimal" maxlength="40" autocomplete="off" placeholder="750 или 350 / 800" value="${h(v.price)}">
         <label class="l" for="tkeSec">Раздел</label><select class="f" id="tkeSec">${secs.length ? secs.map(s => `<option value="${s.row}" data-n="${h(s.name)}" ${String(s.row) === v.sec ? "selected" : ""}>${h(secTitle(s, S.amData))}</option>`).join("") : '<option value="" data-n="Коктейли">Коктейли (новый раздел)</option>'}</select>
-        <label class="l" for="tkeDesc">Что прочитает гость</label><textarea class="f" id="tkeDesc" rows="2" maxlength="500" placeholder="Пусто — состав возьмётся из техкарты">${h(v.desc)}</textarea>
+        <label class="l" for="tkeDesc">Что прочитает гость</label><textarea class="f" id="tkeDesc" rows="2" maxlength="500" placeholder="Пусто — состав возьмётся из ${split() ? "рецепта" : "техкарты"}">${h(v.desc)}</textarea>
         <details id="tkeEnBox" ${m.en ? "open" : ""}><summary class="cf-sum">На английском</summary>
           <label class="l" for="tkeNameEn">Название ENG</label><input class="f" id="tkeNameEn" maxlength="120" autocomplete="off" value="${h(v.name_en)}">
           <label class="l" for="tkeDescEn">Описание ENG</label><textarea class="f" id="tkeDescEn" rows="2" maxlength="500">${h(v.desc_en)}</textarea></details>
@@ -1991,15 +2101,15 @@ function tkeMenuBlocks() {
 }
 function tkePhotoHtml() {
   const m = S.tke.m;
-  if (!m.row) return '<div class="muted small">Фото можно добавить, когда коктейль в меню и сохранён</div>';
-  return `${m.photo ? `<img class="tke-img" src="${h(photoSrc(m.photo, 1000))}" alt="Фото коктейля">` : '<div class="muted small">Фото пока нет</div>'}
+  if (!m.row) return '<div class="muted small">Фото можно добавить, когда напиток в меню и сохранён</div>';
+  return `${m.photo ? `<img class="tke-img" src="${h(photoSrc(m.photo, 1000))}" alt="Фото напитка">` : '<div class="muted small">Фото пока нет</div>'}
     <button class="btn ghost cf-btn" data-act="tkePhPick">${nlSvg("pencil")} ${m.photo ? "Заменить фото" : "Загрузить фото"}</button>
     ${m.photo ? '<button class="btn ghost cf-btn" data-act="tkePhDel">Убрать фото</button>' : ""}<input type="file" id="tkeFile" accept="image/*" hidden>`;
 }
 function tkeMenuBind() {
   const on = $("#tkeOn");
   if (!on) return;
-  const sync = () => { $("#tkeMenuF").hidden = !on.checked; $("#tkeOnSub").textContent = on.checked ? "видят гости и команда" : "видит только команда"; };
+  const sync = () => { $("#tkeMenuF").hidden = !on.checked; $("#tkeOnSub").textContent = on.checked ? "видят гости и команда" : split() ? "рецепт останется в «Не в меню»" : "видит только команда"; };
   on.addEventListener("change", sync);
   sync();
   tkeFileBind();
@@ -2055,7 +2165,7 @@ async function tkeMenuSave(b) {
     ed = await api("admin_barmenu_save", { op: "add_items", ...where, items: [{ name, price: v.price.trim(), tk: name, desc: v.desc.trim() }] });
     S.amEdit = ed;
     cur = all().find(linked);
-    if (!ed.added || !cur) throw new Error("такой коктейль уже есть в меню — обнови экран");
+    if (!ed.added || !cur) throw new Error("такой напиток уже есть в меню — обнови экран");
     keep(cur); m.link = name;
     v.sec = m.v0.sec = String(cur.sc.row); v.secName = m.v0.secName = cur.sc.name;
     if (v.name_en.trim() || v.desc_en.trim()) {
@@ -2144,6 +2254,7 @@ ACT.tkeSave = async (ds, el) => {
   const b = S.tke, v = b.v, Y = tkeNum(v.yield), P = tkeNum(v.portion);
   if (!v.name.trim()) return toast("Впиши название");
   const rows = v.ing.filter(i => i.name.trim());
+  if (!rows.length && split() && !b.row && b.m && tkeCocktail()) return drinkPlain(b, el);
   if (!rows.length) return toast("Добавь хотя бы один ингредиент");
   const ing = rows.map(i => {
     const A = tkeNum(i.amount);
@@ -2155,14 +2266,41 @@ ACT.tkeSave = async (ds, el) => {
     return { name: i.name, amount: i.amount, unit: i.unit, per };  // бренд не шлём — сервер сохранит прежний
   });
   const card = !!b.m && tkeCocktail();
-  if (card && b.m.v.on && !priceOk(b.m.v.price)) { toast("Поставь цену, чтобы коктейль был в меню"); $("#tkePrice").focus(); return; }
+  if (card && b.m.v.on && !priceOk(b.m.v.price)) { toast("Поставь цену, чтобы напиток был в меню"); $("#tkePrice").focus(); return; }
   const body = { op: "save_recipe", sheet: b.sheet, row: b.row, was: b.was, name: v.name, marker: v.marker,
     yield: v.yield, portion: v.portion, packets: v.packets, method: v.method, ing, ...(tkeStockOn() ? { stock_need: v.stock_need } : {}) };
+  if (b.mk) {  // первый рецепт бара: лист таблицы заводим сами
+    b.busy = true; el.disabled = true;
+    try {
+      if (!S.tkAdm.sheets.some(s => s.name === b.sheet)) { S.tkAdm = await api("admin_tk_save", { op: "add_sheet", name: b.sheet }); S.tk = null; rdDrop("tk", "admin_tk"); }
+      b.mk = false;
+    } catch (e) { toast(e.message); el.disabled = false; return; }
+    finally { b.busy = false; }
+  }
+  if (card && split() && b.m.v.on) (S.menuOpen = S.menuOpen || new Set()).add("bar|" + b.m.v.secName);
   if (card) return tkeSaveCard(b, body, el);
   el.disabled = true;
   try { tkeApply(await api("admin_tk_save", body)); }
   catch (e) { toast(e.message); el.disabled = false; }
 };
+/** Напиток без рецепта (пиво, вино): только позиция меню, техкарту не заводим. */
+async function drinkPlain(b, el) {
+  const m = b.m.v;
+  if (!m.on) return toast("Добавь состав или включи «В меню»");
+  if (!priceOk(m.price)) { toast("Поставь цену, чтобы напиток был в меню"); return $("#tkePrice").focus(); }
+  if (b.v.method.trim()) return toast("Чтобы сохранить приготовление, добавь состав");
+  b.busy = true; el.disabled = true;
+  try {
+    let ed = S.amEdit;
+    if (!ed.sections.length) { ed = await api("admin_barmenu_save", { op: "add_section", name: "Коктейли" }); S.amEdit = ed; m.sec = String(ed.sections[0].row); m.secName = ed.sections[0].name; }
+    const r = await api("admin_barmenu_save", { op: "add_item", section_row: Number(m.sec), name: b.v.name.trim(), price: m.price.trim(), desc: m.desc.trim(), name_en: m.name_en.trim(), desc_en: m.desc_en.trim() });
+    (S.menuOpen = S.menuOpen || new Set()).add("bar|" + m.secName);
+    await menuApply(r);
+    b.busy = false;
+    toast("Сохранено");
+    if (S.tke === b && S.stack[S.stack.length - 1] === renderTkForm) back();
+  } catch (e) { b.busy = false; el.disabled = false; toast(e.message); }
+}
 ACT.tkeDel = async (ds, el) => {
   const b = S.tke;
   const st = b.stock_row ? ` и строку «${b.was}» из стока` : "";
@@ -2172,7 +2310,7 @@ ACT.tkeDel = async (ds, el) => {
     if (x) inMenu = x.name;
   }
   const left = inMenu ? ` Позиция «${inMenu}» в меню останется без рецепта.` : "";
-  if (!(await confirmBox(`Удалить техкарту «${b.was}»${st}? Строки уберутся из таблицы.${left}`))) return;
+  if (!(await confirmBox(`Удалить ${split() ? "рецепт" : "техкарту"} «${b.was}»${st}? Строки уберутся из таблицы.${left}`))) return;
   el.disabled = true;
   try { tkeApply(await api("admin_tk_save", { op: "delete_recipe", sheet: b.sheet, row: b.row, was: b.was }), "Удалено"); }
   catch (e) { toast(e.message); el.disabled = false; }
@@ -2895,7 +3033,7 @@ async function renderMenu() {
   if (menuEd() && S.mEd) return renderMenuEd();
   setHead("Меню");
   if (menuEd()) $("#headAct").innerHTML = edBtn("mEdit");
-  fresh("menu", "menu", {}, d => { S.menu = d; preloadPhotos(d); drawMenuScreen(); });
+  fresh("menu", "menu", {}, d => { S.menu = d; preloadPhotos(d); drawMenuScreen(); menuOutLoad(); });
 }
 function drawMenuScreen() {
   const m = S.menu;
@@ -2913,7 +3051,7 @@ function drawMenuScreen() {
   if (newLook()) return nlMenuScreen(html);
   html += `<input class="search" id="mq" placeholder="Поиск по названию или составу" value="${h(S.menuQ || "")}">`;
   html += `<div class="muted small" style="margin:0 4px 6px">Показать <b>без</b>:</div><div class="chips">${Object.keys(m.titles).map(c =>
-    `<button class="chip ${S.alFilter.has(c) ? "on" : ""}" data-act="menuAl" data-c="${c}">${h(m.titles[c])}</button>`).join("")}</div><div id="menuList"></div>`;
+    `<button class="chip ${S.alFilter.has(c) ? "on" : ""}" data-act="menuAl" data-c="${c}">${h(m.titles[c])}</button>`).join("")}</div><div id="menuList"></div><div id="menuOut"></div>`;
   view.innerHTML = html;
   $("#mq").addEventListener("input", e => { S.menuQ = e.target.value; drawMenu(); });
   drawMenu();
@@ -2990,9 +3128,9 @@ function mEdSections() {
 function drawMenuEd() {
   const nAdd = S.menuMode !== "kitchen" && mod("tk") && S.tk ? tkAddable(tkMenuMap() || new Map()).length : 0;
   view.innerHTML = mEdSeg() + `<input class="search" id="mq" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off" value="${h(S.menuQ || "")}">
-    ${nAdd ? `<button class="btn ghost cf-btn" data-act="t2mOpen">Добавить из техкарт · ${nAdd}</button>` : ""}<div id="mEdList"></div>
+    ${nAdd && !split() ? `<button class="btn ghost cf-btn" data-act="t2mOpen">Добавить из техкарт · ${nAdd}</button>` : ""}<div id="mEdList"></div>
     <button class="btn ghost cf-btn" data-act="${S.menuMode === "kitchen" ? 'kiSec" data-sheet="' : 'bmSec" data-row="0'}">＋ Раздел</button>
-    ${S.menuMode === "kitchen" && glossOn() ? `<button class="btn ghost cf-btn" data-act="glList">Сноски к составу · ${(S.amKit.glossary_names || []).length}</button>` : ""}`;
+    ${S.menuMode === "kitchen" && glossOn() ? `<button class="btn ghost cf-btn" data-act="glList">Сноски к составу · ${(S.amKit.glossary_names || []).length}</button>` : ""}<div id="menuOut"></div>`;
   view.style.removeProperty("--mfold");
   $("#mq").addEventListener("input", e => { S.menuQ = e.target.value; drawMenuEdList(); });
   drawMenuEdList();
@@ -3012,10 +3150,11 @@ function drawMenuEdList() {
         return `<div class="med-row ${see ? "" : "dim"}">${eye("i", sk + "|" + i.name, on, i.name)}
           <button class="med-n" data-act="${kit ? "kiItem" : "bmItem"}" data-row="${i.row}" data-sec="${sc.row || ""}" data-sheet="${h(sc.sheet || "")}" data-sk="${h(sk)}"><b>${h(i.name)}</b>${why ? `<small>${why}</small>` : ""}</button>
           ${price ? `<input class="f num med-p" inputmode="${/[^\d.,\s]/.test(String(i.price ?? "")) ? "text" : "decimal"}" maxlength="40" autocomplete="off" placeholder="цена" aria-label="Цена: ${h(i.name)}" data-s="${n}" data-row="${i.row}" value="${h(i.price ?? "")}">` : ""}</div>`; }).join("")}
-        ${q ? "" : `<button class="med-add" data-act="${kit ? "kiItem" : "bmItem"}" data-row="0" data-sec="${sc.row || ""}" data-sheet="${h(sc.sheet || "")}" data-sk="${h(sk)}">＋ Добавить в «${h(title)}»</button>`}</div>` : ""}</section>`;
+        ${q ? "" : `<button class="med-add" data-act="${kit ? "kiItem" : drinkAct()}" data-row="0" data-sec="${sc.row || ""}" data-sheet="${h(sc.sheet || "")}" data-sk="${h(sk)}">＋ Добавить в «${h(title)}»</button>`}</div>` : ""}</section>`;
   }).join("");
   const box = $("#mEdList");
   box.innerHTML = html || `<div class="card">${empty("🔍", q ? "Ничего не нашлось" : "Меню пока пустое — добавь раздел")}</div>`;
+  drawMenuOut();
   box.querySelectorAll(".med-p").forEach(inp => {
     inp.addEventListener("keydown", e => { if (e.key === "Enter") inp.blur(); });
     inp.addEventListener("change", () => {
@@ -3079,9 +3218,38 @@ function alTags(i) {
   const tags = i.allergens.map(a => `<span class="tag bad">${h(m.titles[a])}</span>`).concat((i.allergens_other || []).map(a => `<span class="tag">${h(a)}</span>`));
   return tags.length ? `<div class="tags">${tags.join(" ")}${i.checked ? "" : ' <span class="muted small">не проверено</span>'}</div>` : "";
 }
+/** Рецепты, которых гости в меню не видят: сезонные, снятые, ещё без цены. Только бармену и тем, кто правит меню. */
+const OUT = "Не в меню";
+function menuOutList() {
+  const map = split() && S.tk && S.me.can_bar && S.menuMode !== "kitchen" ? tkMenuMap() : null;
+  return map ? S.tk.recipes.filter(r => { const x = map.get(r.id); return !isPrepCard(r) && !(x && x.on); }) : null;
+}
+function drawMenuOut() {
+  const box = $("#menuOut"), all = box && menuOutList();
+  if (!box) return;
+  const q = (S.menuQ || "").trim(), list = !all || (!S.mEd && S.alFilter.size) ? [] : all.filter(r => tkHit(r, q)), add = !!S.tkAdm && !q && !!all;
+  if (!list.length && !(add && !menuEd())) { box.innerHTML = ""; return; }
+  const open = mFoldOpen(OUT), nAdd = menuEd() && !q ? tkAddable(tkMenuMap()).length : 0;
+  box.innerHTML = `<section class="nl-msec fold">${mFoldHead(OUT, list.length, open)}${open ? `<div class="muted small" style="margin:0 6px 10px">Сезонные, снятые и новые рецепты. Гости и официанты этот блок не видят.</div>
+    ${nAdd ? `<button class="btn ghost cf-btn" style="margin:0 0 10px" data-act="t2mOpen">Поставить цены и добавить в меню · ${nAdd}</button>` : ""}
+    ${list.length ? tkCells(list, () => "") : ""}${add ? '<button class="btn ghost cf-btn" style="margin:0 0 12px" data-act="drinkNew">＋ Рецепт не для меню</button>' : ""}` : ""}</section>`;
+  const none = $("#menuList");
+  if (q && list.length && none && !menuItems().length) none.innerHTML = '<div class="muted small" style="margin:8px 6px">В меню такого нет, но есть рецепт:</div>';
+}
+/** Рецепты для блока «Не в меню» приходят отдельно — само меню их не ждёт. */
+async function menuOutLoad() {
+  if (!split() || !S.me.can_bar || S.menuMode === "kitchen") return;
+  const nav = S.nav;
+  try { await loadTK(); await loadTkMenu(); } catch (e) { return; }  // нет доступа к рецептам — блока просто нет
+  if (nav === S.nav) drawMenuOut();
+}
 /** Меню по разделам, разделы свёрнуты: нажал на раздел — открылся. При поиске и фильтре открыты все, где что-то нашлось. */
 function drawMenu() {
   if (newLook() && $("#nlMenu")) return nlDrawMenu();
+  drawMenuList();
+  drawMenuOut();
+}
+function drawMenuList() {
   const items = menuItems(), box = $("#menuList"), kitchen = S.menuMode === "kitchen", m = S.menu;
   if (!items.length) { box.innerHTML = `<div class="card">${empty("🔍", "Ничего не подходит")}</div>`; return; }
   const groups = {};
@@ -3132,7 +3300,7 @@ function nlMenuScreen(top) {
     <div class="nl-srow"><label class="nl-search"><svg class="nl-ic" viewBox="0 0 24 24" aria-hidden="true">${NL_SEARCH}</svg>
       <input id="mq" type="search" placeholder="Название или состав" value="${h(S.menuQ || "")}" autocomplete="off"></label>
       <button class="nl-fbtn ${S.alOpen || n ? "on" : ""}" data-act="nlAlOpen" aria-expanded="${!!S.alOpen}">${nlSvg("wheat")}Аллергены${n ? `<span class="nl-badge">${n}</span>` : ""}</button></div>
-    <div id="nlAl"></div><div class="nl-chips" id="nlNav"></div></div><div id="menuList"></div>`;
+    <div id="nlAl"></div><div class="nl-chips" id="nlNav"></div></div><div id="menuList"></div><div id="menuOut"></div>`;
   $("#mq").addEventListener("input", e => { S.menuQ = e.target.value; nlDrawMenu(); });
   nlDrawMenu();
 }
@@ -3148,7 +3316,8 @@ function nlMenuGroups(items) {
   }
   return [order, meta];
 }
-function nlDrawMenu() {
+function nlDrawMenu() { nlDrawMenuList(); drawMenuOut(); }
+function nlDrawMenuList() {
   const m = S.menu, kitchen = S.menuMode === "kitchen", items = menuItems(), n = S.alFilter.size;
   const al = $("#nlAl");
   al.innerHTML = S.alOpen ? `<div class="nl-alpanel"><div class="small muted" style="margin:0 2px 6px">Скрыть позиции, где есть:</div><div class="nl-wrap">${Object.keys(m.titles).map(c =>
@@ -3157,6 +3326,12 @@ function nlDrawMenu() {
   const fb = view.querySelector(".nl-fbtn");
   if (fb) { fb.classList.toggle("on", !!(S.alOpen || n)); fb.innerHTML = `${nlSvg("wheat")}Аллергены${n ? `<span class="nl-badge">${n}</span>` : ""}`; }
   const box = $("#menuList"), nav = $("#nlNav");
+  if (!items.length && split() && !kitchen && !m.bar.length) {
+    nav.innerHTML = "";
+    box.innerHTML = `<div class="card nl-start">${empty("🍸", "<b>Меню пока пустое</b>")}<div class="muted">${menuEd() ? "Начни с раздела: коктейли, милкшейки, кофе. Потом добавь в него напитки с ценой и рецептом." : "Напитки появятся здесь, как только их добавят."}</div>
+      ${menuEd() ? '<button class="btn cf-btn" data-act="mEdit">Заполнить меню</button>' : ""}</div>`;
+    return;
+  }
   if (!items.length) {
     nav.innerHTML = "";
     box.innerHTML = `${nlNote("search", "Ничего не нашлось", n ? "Попробуй убрать часть фильтров" : "Проверь, как написано название")}
@@ -3214,7 +3389,7 @@ ACT.menuSec = ds => {
   haptic();
   if (!cards() || !view.querySelector(".mfold")) return drawMenu();
   const find = () => [...view.querySelectorAll(".mfold button")].find(b => b.dataset.k === ds.k);
-  if (S.mEd) drawMenuEdList(); else nlDrawMenu();
+  if (S.mEd) drawMenuEdList(); else drawMenu();
   const b = find();
   if (!b) return;
   b.focus({ preventScroll: true });
@@ -3299,12 +3474,12 @@ function renderMore() {
   const group = (title, tiles) => { tiles = tiles.filter(Boolean); return tiles.length ? (nlm ? `<div class="nl-sect2">${title}</div><div class="nl-list">${tiles.join("")}</div>` : `<div class="mgroup">${title}</div><div class="mtiles">${tiles.join("")}</div>`) : ""; };
   let html = "";
   if (S.me.can_bar) html += group("Бар", [
-    mod("tk") && tile("tk", "🍸", "Тех. карты", "поиск, ПФ, батч"),
+    mod("tk") && (split() ? tile("tk", "🧪", "Заготовки", "премиксы, сиропы, что сделать") : tile("tk", "🍸", "Тех. карты", "поиск, ПФ, батч")),
     mod("stock") && (venue() ? tile("stock", "📦", "Сток", "остатки, заказ") : tile("stock", "🧪", "Заготовки", "что сделать по стоку")),
     mod("guestshift") && tile("guest", "🎪", "Гостевая смена", "заказ и Excel")]);
   if (S.me.is_manager && !S.me.is_owner) html += group("Управление", [  // делегированная правка: только то, что владелец разрешил роли
     venue() && canEd("edit_menu") && mod("menu") && tile("mgMenu", "🍽", "Меню", "позиции бара и кухни"),
-    venue() && canEd("edit_tk") && mod("tk") && tile("mgTk", "📋", "Техкарты", "рецепты и заготовки"),
+    venue() && canEd("edit_tk") && mod("tk") && !split() && tile("mgTk", "📋", "Техкарты", "рецепты и заготовки"),
     venue() && canEd("edit_stock") && mod("stock") && tile("mgStock", "📦", "Сток", "список и заказ"),
     venue() && canEd("edit_sched") && mod("schedule") && tile("mgSched", "🗓", "График", "править смены"),
     canEd("edit_staff") && tile("mgStaff", "👥", "Сотрудники", feat().login ? "доступ, роли, приглашения" : "доступ и роли")]);
@@ -3932,7 +4107,7 @@ function drawAdminHome() {
     ${mod("checkin") && cfg().counters.length ? t("aSec", "counters", "🥃", "Счётчики", h(cfg().counters.map(c => c.title).join(", "))) : ""}
     ${mod("tips") || mod("salary") || mod("waiters") ? t("aSec", "money", "💰", "Деньги", "Выплаты, зарплаты, Нетмонет") : ""}
     ${mod("menu") ? t("aSec", "menu", "🍽", "Меню", venue() ? "Править и скрывать позиции" : "Скрыть разделы и позиции") : ""}
-    ${venue() && mod("tk") ? t("aSec", "tk", "📋", "Техкарты", "Править рецепты и заготовки") : ""}
+    ${venue() && mod("tk") ? t("aSec", "tk", "📋", split() ? "Все рецепты" : "Техкарты", split() ? "Как в таблице, по листам" : "Править рецепты и заготовки") : ""}
     ${venue() && mod("schedule") && S.schedEdOk ? t("aSec", "sched", "🗓", "График · Править смены", "Смены, люди, шаблоны") : ""}
     ${modOn("shiftflow") ? t("aSec", "inbox", "📥", "Входящие", "Раздать задачи на смену") + t("aSec", "flowEd", "🧭", "Шаги смены", "Приход, открытие, закрытие") : ""}
     ${t("aSec", "settings", "🛠", "Настройки бара", "Название, разделы, роли")}
@@ -4719,7 +4894,7 @@ function barEditBlocks(d, hid, sw) {
         return `<div class="item" style="${secOn ? "" : "opacity:.45"}"><div class="grow" role="button" tabindex="0" style="cursor:pointer" data-act="bmItem" data-row="${i.row}" data-sec="${sc.row}" data-sk="${h(sk)}">
           <div class="t" style="${on ? "" : "text-decoration:line-through;color:var(--hint)"}">${h(i.name)}</div>
           ${i.price !== "" && i.price !== null ? `<div class="s num">${h(priceTxt(i.price))}</div>` : ""}</div>${sw("i", ik, on, "Показывать позицию")}</div>`; }).join("")}
-        <div class="row" style="padding:10px 0 6px;gap:8px"><button class="btn sm ghost" data-act="bmItem" data-row="0" data-sec="${sc.row}" data-sk="${h(sk)}">＋ Позиция</button>
+        <div class="row" style="padding:10px 0 6px;gap:8px"><button class="btn sm ghost" data-act="${drinkAct()}" data-row="0" data-sec="${sc.row}" data-sk="${h(sk)}">＋ Позиция</button>
           <button class="btn sm ghost" data-act="bmSec" data-row="${sc.row}">Раздел…</button></div></div>` : ""}</div>`;
   }).join("");
   return blocks + `<button class="btn ghost" data-act="bmSec" data-row="0">＋ Раздел</button>`;
@@ -4739,6 +4914,8 @@ ACT.bmSec = ds => {
   S.bm = { kind: "section", row, was: sc ? sc.name : "", empty: sc ? !sc.items.length : true, v: sc ? { name: sc.name, name_en: sc.name_en } : { name: "", name_en: "" } };
   push(renderBarMenuForm);
 };
+const SEC_IDEAS = ["Коктейли", "Милкшейки", "Лимонады", "Кофе", "Чай", "Безалкогольные", "Шоты", "Пиво", "Вино"];
+ACT.bmIdea = ds => { $("#bmName").value = ds.n; };
 function renderBarMenuForm() {
   const b = S.bm, v = b.v, it = b.kind === "item", fld = (id, label, val, ph, area) => `<label class="l" for="${id}">${label}</label>` +
     (area ? `<textarea class="f" id="${id}" rows="2" maxlength="500" placeholder="${ph}">${h(val)}</textarea>`
@@ -4752,6 +4929,7 @@ function renderBarMenuForm() {
     ${it ? '<div class="muted small" style="margin-top:8px">Нужна цена или описание — иначе таблица посчитает строку разделом.</div>' : ""}
     ${it ? bmTkField(v) : ""}
     ${it && S.amEdit.photos ? bmPhotoBlock(b) : ""}
+    ${!it && !b.row && split() ? `<div class="chips wrap" style="margin-top:10px">${SEC_IDEAS.filter(x => !S.amEdit.sections.some(s => tkeKey(s.name) === tkeKey(x))).map(x => `<button class="chip" data-act="bmIdea" data-n="${x}">${x}</button>`).join("")}</div>` : ""}
     <div class="row" style="margin-top:12px;gap:8px"><button class="btn" data-act="bmSave">Сохранить</button>
       ${it && f ? `<button class="btn ghost sm" data-act="bmMove" data-d="-1" ${f.i === 0 ? "disabled" : ""} aria-label="Выше">↑</button>
         <button class="btn ghost sm" data-act="bmMove" data-d="1" ${f.i === f.sc.items.length - 1 ? "disabled" : ""} aria-label="Ниже">↓</button>` : ""}</div>
@@ -4844,7 +5022,12 @@ ACT.bmSave = async (ds, el) => {
     : { name: g("bmName"), name_en: g("bmEn"), ...(b.row ? { op: "rename_section", row: b.row, was: b.was } : { op: "add_section" }) };
   if (!body.name.trim()) return toast("Впиши название");
   const r = await bmCall(body, el);
-  if (r) { bmApply(r); if (cards()) await loadTkMenu(); back(); }
+  if (r) {
+    bmApply(r);
+    if (cards()) await loadTkMenu();
+    if (split() && b.kind === "section" && !b.row) (S.menuOpen = S.menuOpen || new Set()).add("bar|" + body.name.trim());  // новый раздел сразу открыт
+    back();
+  }
 };
 ACT.bmDel = async (ds, el) => {
   const b = S.bm;
@@ -5154,7 +5337,7 @@ ACT.amSec = ds => { if (S.am.open.has(ds.k)) S.am.open.delete(ds.k); else S.am.o
 
 // ---------- админка: техкарты ----------
 async function renderAdminTk() {
-  setHead("Техкарты", "рецепты и заготовки");
+  setHead(split() ? "Все рецепты" : "Техкарты", split() ? "как в таблице, по листам" : "рецепты и заготовки");
   if (!S.tkAdm) loading();
   try { S.tkAdm = await rd("admin_tk", {}, { ttl: 60000, live: true }); } catch (e) { return fail(e); }
   drawAdminTk();
