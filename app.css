@@ -1283,3 +1283,28 @@ input.f.med-p { width: 108px; flex: none; min-height: 44px; margin: 0; font-size
 #toast.undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 6px 4px 14px; }
 #toast.undo.on { pointer-events: auto; }
 #toast.undo button { min-height: 44px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; flex: none; cursor: pointer; }
+
+/* ===== часы и зарплата ===== */
+:root { --c-pct: #ef9f27; --c-tip2: #2e9e5b; }
+.py-base { background: var(--c-base); }
+.py-pct { background: var(--c-pct); }
+.py-tips { background: var(--c-tip2); }
+.py-home .big { margin: 2px 0 8px; }
+.py-bar { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.py-bar i { display: block; min-width: 4px; }
+.py-ring { display: block; width: 200px; height: 200px; margin: 4px auto 14px; }
+.py-s-bg { stroke: var(--bg); }
+.py-s-base { stroke: var(--c-base); }
+.py-s-pct { stroke: var(--c-pct); }
+.py-s-tips { stroke: var(--c-tip2); }
+.py-ring text { text-anchor: middle; }
+.py-t1 { font-size: 12px; fill: var(--hint); }
+.py-t2 { font-size: 25px; font-weight: 700; fill: var(--text); letter-spacing: -.02em; }
+.py-weeks { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; align-items: end; text-align: center; margin: 10px 0 8px; }
+.py-weeks b { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.py-weeks i { display: block; max-width: 56px; margin: 0 auto 2px; border-radius: 3px; }
+.py-weeks small { display: block; font-size: 12px; color: var(--hint); margin-top: 4px; white-space: nowrap; }
+.py-note { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg); }
+.nl-hc.py-on { background: var(--accent); color: var(--accent-text); }
+.py-cols { max-width: 520px; }
+@media (min-width: 900px) { .py-cols { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; } .py-cols .nl-hc { aspect-ratio: auto; min-height: 44px; } }

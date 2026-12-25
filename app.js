@@ -459,7 +459,8 @@ function drawHome(d) {
   if (d.flow && modOn("shiftflow")) { html += flowCard(d.flow); toL(); }
 
   // 2. деньги за месяц: сумма, полоса «ставка / процент», плитки
-  if (d.month) {
+  if (d.month && payOn()) html += mpCard(d);
+  else if (d.month) {
     const m = d.month, x = m.row;
     const sp = m.split, basePct = sp ? sp.base_pct : 100;
     const done = d.month_shifts !== undefined ? d.month_shifts - d.month_left : null;
@@ -1104,7 +1105,7 @@ ACT.hoursDel = async ds => {
     const r = await api("hours_delete", { date: ds.date });
     toast(`Удалил${r.old ? ` (было ${r.old} ч)` : ""}`);
     if (prev) rdPut("week", weekReq(), w);
-    rdStale("week", "money");
+    rdStale("week", "money", "my_month");
     if (!prev) rerun();
   } catch (e) {
     if (prev) { w.me.hours[i] = prev.hours; if (w.me.sent) w.me.sent[i] = prev.sent; paint(); }
@@ -1161,7 +1162,7 @@ ACT.hoursSave = async (ds, el) => {
     const r = await api("hours_save", body);
     try { tg && tg.HapticFeedback.notificationOccurred("success"); } catch (e) {}
     toast(`✅ ${hrs(r.hours)} ч → «${r.tab}»`);
-    rdDrop("week", "money");
+    rdDrop("week", "money", "my_month");
     if (S.nav === nav + 1 || S.nav === nav) rerun();  // всё ещё на экране, откуда открывали форму
   } catch (e) { toast("Не записалось: " + e.message); }
 };
@@ -3828,7 +3829,7 @@ function renderMore() {
     canFlow() && tile("inbox", "📥", tasksOn() ? "Задачи на смену" : "Входящие", "раздать и проверить"),
     canFlow() && tile("flowEd", "🧭", "Шаги смены", "приход, открытие, закрытие")]);  // у владельца оба — в «Админе»
   html += group("Моё", [
-    S.me.can_hours && mod("hours") && tile("myhours", "🕒", "Мои часы", "смены по дням"),
+    S.me.can_hours && mod("hours") && !(payOn() && S.me.tips_name) && tile("myhours", "🕒", "Мои часы", "смены по дням"),
     S.me.can_waiter && mod("waiters") && tile("waiter", "💵", "Смены и чаевые", "деньги за месяц"),
     !S.me.is_owner && S.me.perms && S.me.perms.tips_all && mod("tips") && tile("teamTips", "🫙", "Чаевые команды", "кто сколько за неделю"),
     S.me.can_quiz && mod("quiz") && !quizBeta() && tile("quiz", "🎓", "Тесты", "меню, аллергены, стандарты"),
@@ -3990,6 +3991,96 @@ ACT.wSave = (ds, el) => {
 };
 ACT.wOff = () => { const date = $("#wDay").value; wSend({ date, off: true, tips: $("#wTips").value.trim() }, () => "Отметил: не работал"); };
 ACT.wReset = () => { const date = $("#wDay").value; wSend({ date, tips: $("#wTips").value.trim() }, () => "Время — как в графике"); };
+
+// ---------- часы и зарплата: карточка на главной и подробный экран ----------
+const payOn = () => feat().pay === true && mod("salary");
+
+/** Из чего сложился месяц: ставка (или оклад) + процент − вычет + чаевые. */
+function mpParts(m) {
+  const x = m.row, rate = (x ? x.rate : m.rate_hint) || 0, hours = (x ? x.hours : m.hours) || 0, oklad = rate >= 5000;
+  const base = rate ? (oklad ? rate : hours * rate) : 0, pct = (x && x.pct) || 0, deduct = (x && x.deduct) || 0;
+  const salary = x && x.total !== null ? x.total : base + pct - deduct, tips = m.tips ? m.tips.sum : 0;
+  return { rate, hours, oklad, base, pct, deduct, salary, tips, total: salary + tips, live: !x || !!m.live };
+}
+const mpSeg = p => [["base", p.oklad ? "оклад" : "ставка", p.base], ["pct", "процент", p.pct], ["tips", "чаевые", p.tips]].filter(s => s[2] > 0);
+const MPREP = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
+const shiftsWord = n => plural(n, "смена", "смены", "смен");
+
+function mpCard(d) {
+  const m = d.month, p = mpParts(m), seg = mpSeg(p), n = d.month_shifts, sum = p.total > 0;
+  const facts = [`${hrs(p.hours)} ч`, n ? `смен ${n - d.month_left} из ${n}` : "", !p.rate && sum ? "ставку ещё не указали" : ""].filter(Boolean).join(" · ");
+  return `<div class="card tapcard py-home" data-act="mpOpen" role="button" tabindex="0">
+    <div class="row between small muted"><span>${sum ? "Заработано" : "Отработано"} в ${MPREP[m.month - 1]}</span><span class="nl-chev">${nlSvg("right")}</span></div>
+    <div class="big num">${sum ? money(p.total) : hrs(p.hours) + " ч"}</div>
+    ${seg.length ? `<div class="py-bar" aria-hidden="true">${seg.map(s => `<i class="py-${s[0]}" style="flex:${s[2]}"></i>`).join("")}</div>
+      <div class="legend2 small muted">${seg.map(s => `<span><span class="dot py-${s[0]}"></span>${s[1]}</span>`).join("")}</div>` : ""}
+    <div class="small muted num" style="margin-top:6px">${sum ? facts : [n ? `смен ${n - d.month_left} из ${n}` : "", p.rate ? "" : "ставку ещё не указали"].filter(Boolean).join(" · ")}</div></div>`;
+}
+ACT.mpOpen = () => { S.myPay = 0; push(renderMyPay); };
+ACT.mpM = ds => { S.myPay = Math.min(0, (S.myPay || 0) + Number(ds.d)); renderMyPay(); };
+
+function renderMyPay() {
+  const off = S.myPay = S.myPay || 0;
+  setHead("Часы и зарплата", S.me.tips_name || "");
+  fresh("r:my_month" + off, "my_month", { offset: off }, d => { if (S.myPay === off) drawMyPay(d); });
+}
+/** Кольцо месяца: сегменты по порядку, сумма в середине. */
+function mpRing(p, seg, n) {
+  const all = seg.reduce((a, s) => a + s[2], 0), gap = seg.length > 1 ? 1 : 0;
+  let at = 0;
+  const arcs = seg.map(s => { const w = s[2] / all * 100, o = at; at += w; return `<circle class="py-s-${s[0]}" cx="100" cy="100" r="86" pathLength="100" stroke-dasharray="${Math.max(w - gap, .6)} 100" stroke-dashoffset="${-o}"/>`; }).join("");
+  return `<svg class="py-ring" viewBox="0 0 200 200" role="img" aria-label="Заработано ${h(money(p.total))}: ${h(seg.map(s => s[1] + " " + money(s[2])).join(", "))}">
+    <g fill="none" stroke-width="16" transform="rotate(-90 100 100)"><circle cx="100" cy="100" r="86" class="py-s-bg"/>${arcs}</g>
+    <text x="100" y="82" class="py-t1">${seg.length ? "заработано" : "отработано"}</text><text x="100" y="110" class="py-t2">${seg.length ? h(money(p.total)) : hrs(p.hours) + " ч"}</text>
+    <text x="100" y="131" class="py-t1">${[seg.length ? hrs(p.hours) + " ч" : "", n ? `${n} ${shiftsWord(n)}` : ""].filter(Boolean).join(" · ")}</text></svg>`;
+}
+/** Столбики по неделям: ставка за смены и чаевые. Чаевые недели — в месяце, где её воскресенье. */
+function mpWeeks(d, p, rows) {
+  const by = {}, get = k => by[k] = by[k] || { base: 0, tips: 0 }, rate = p.oklad ? 0 : p.rate;
+  rows.forEach(r => { get(mondayOf(r.date)).base += (r.hours || 0) * rate; });
+  (d.tips_weeks || []).forEach(w => { get(w.monday).tips += w.sum; });
+  const ks = Object.keys(by).filter(k => by[k].base + by[k].tips > 0).sort();
+  if (!ks.length) return "";
+  const max = Math.max(...ks.map(k => by[k].base + by[k].tips)), last = new Date(d.year, d.month, 0).getDate(), px = v => v > 0 ? Math.max(3, Math.round(v / max * 104)) : 0;
+  const lbl = k => { const a = dt(k), b = dt(addDays(k, 6)), i = a.getMonth() + 1 === d.month ? a.getDate() : 1, j = b.getMonth() + 1 === d.month ? b.getDate() : last; return i === j ? i : i + "–" + j; };
+  const hasB = ks.some(k => by[k].base), hasT = ks.some(k => by[k].tips), cut = hasT && dt(addDays(ks[ks.length - 1], 6)).getMonth() + 1 !== d.month;
+  return `<div class="card"><div class="nl-lbl"><span>По неделям</span></div><div class="py-weeks">${ks.map(k => { const w = by[k]; return `<div><b class="num">${Math.round(w.base + w.tips).toLocaleString("ru-RU")}</b>
+      ${w.tips ? `<i class="py-tips" style="height:${px(w.tips)}px"></i>` : ""}${w.base ? `<i class="py-base" style="height:${px(w.base)}px"></i>` : ""}<small>${lbl(k)}</small></div>`; }).join("")}</div>
+    <div class="legend2 small muted">${hasB ? '<span><span class="dot py-base"></span>ставка</span>' : ""}${hasT ? '<span><span class="dot py-tips"></span>чаевые</span>' : ""}</div>
+    ${cut ? '<div class="muted small" style="margin-top:6px">Чаевые последней недели попадут в следующий месяц: там её воскресенье.</div>' : ""}</div>`;
+}
+function drawMyPay(d) {
+  const sh = d.shifts, p = mpParts(d.row || d.hours ? d : { ...d, hours: sh.total }), seg = mpSeg(p), rows = sh.rows, off = S.myPay || 0;
+  const line = (k, t, sub, v) => `<div class="stat"><span>${k ? `<span class="dot py-${k}"></span>` : ""}${t}${sub ? ` <span class="muted small">${sub}</span>` : ""}</span><b class="num">${v}</b></div>`;
+  let main = `<div class="card">${mpRing(p, seg, rows.length)}`;
+  if (p.rate) main += p.oklad ? line("base", "Оклад", "за месяц", money(p.base)) : line("base", "Ставка", `<span class="num">${hrs(p.hours)} ч × ${money(p.rate)}</span>`, money(p.base));
+  if (p.pct) main += line("pct", "Процент от продаж", d.row.share && Number(String(d.row.share).replace(",", ".")) !== 1 ? "доля " + h(d.row.share) : "", money(p.pct));
+  else if (p.rate && !p.oklad && p.live) main += `<div class="stat"><span><span class="dot py-pct"></span>Процент от продаж</span><span class="muted small">ещё не внесён</span></div>`;
+  if (d.tips) main += line("tips", "Чаевые", "выдают по неделям", money(p.tips));
+  if (p.deduct) main += `<div class="stat"><span>Вычет</span><b class="num" style="color:var(--danger)">−${money(p.deduct)}</b></div>`;
+  for (const e of d.extra || []) main += `<div class="stat small muted"><span>в т.ч. «${h(e.name)}»</span><span class="num">${hrs(e.hours)} ч${e.total ? " · " + money(e.total) : ""}</span></div>`;
+  if (!p.live) main += `<div class="total"><span>Зарплата к выплате<br><span class="muted small">без чаевых</span></span><b class="num">${money(p.salary)}</b></div>`;
+  if (!p.rate) main += `<div class="py-note small">Ставку ещё не указали, поэтому ${p.salary > 0 ? "за часы здесь ничего не начислено" : "видны только часы"}.${S.me.is_owner && venue() ? ` <span class="link" data-act="aPay" role="button" tabindex="0">Указать ставку</span>` : " Её указывает владелец."}</div>`;
+  if (d.tips && d.tips.missed) main += `<div class="muted small" style="margin-top:6px">Чаевые за часть недель уже перезаписаны в таблице, в сумме их нет.</div>`;
+  main += "</div>" + mpWeeks(d, p, rows);
+  let list = "";
+  if (d.row && p.rate && !p.oklad && Math.abs(sh.total - p.hours) > .01) list += `<div class="card small">В списке смен <b class="num">${hrs(sh.total)} ч</b>, а деньги посчитаны за <b class="num">${hrs(p.hours)} ч</b>. ${S.me.is_owner ? "Сверь табель и таблицу чаевых." : "Если это ошибка, напиши владельцу."}</div>`;
+  list += mpCal(d, rows);
+  if (!rows.length) list += `<div class="card">${empty("🕒", "В этом месяце смен пока нет")}</div>`;
+  else list += `<div class="nl-sect2">Смены</div><div class="nl-list">${rows.slice().reverse().map(r => `<div class="nl-cell ${r.date === S.me.today ? "today" : ""}" style="cursor:default"><span class="nl-sq nl-dnum">${dt(r.date).getDate()}</span>
+      <span class="nl-tx"><b>${h(human(r.date))}</b><small class="num">${h(r.start || "?")} – ${h(r.end || "?")}${p.rate && !p.oklad ? ` · ${hrs(r.hours)} ч` : ""}</small></span><span class="nl-val num">${p.rate && !p.oklad ? money((r.hours || 0) * p.rate) : hrs(r.hours) + " ч"}</span></div>`).join("")}</div>
+      ${p.rate && !p.oklad ? '<div class="muted small" style="text-align:center">Сумма за смену — по ставке, без процента и чаевых</div>' : ""}`;
+  view.innerHTML = `<div class="monthnav"><button data-act="mpM" data-d="-1" aria-label="Раньше">‹</button><b>${h(d.title)}</b><button data-act="mpM" data-d="1" ${off >= 0 ? "disabled" : ""} aria-label="Позже">›</button></div>
+    <div class="py-cols"><div>${main}</div><div>${list}</div></div>`;
+}
+function mpCal(d, rows) {
+  const by = {}, n = new Date(d.year, d.month, 0).getDate(), first = (new Date(d.year, d.month - 1, 1).getDay() + 6) % 7;
+  rows.forEach(r => { const k = dt(r.date).getDate(); by[k] = (by[k] || 0) + (r.hours || 0); });
+  const t = dt(S.me.today), cur = t.getFullYear() === d.year && t.getMonth() + 1 === d.month ? t.getDate() : 0;
+  const cells = Array.from({ length: first + n }, (_, i) => i - first + 1).map(k => k < 1 ? "<span></span>" :
+    `<span class="nl-hc ${k in by ? "py-on" : ""} ${k === cur ? "today" : ""}"><b class="num">${k}</b>${k in by ? `<small class="num">${hrs(by[k])}</small>` : ""}</span>`).join("");
+  return `<div class="card"><div class="nl-hcal"><span>пн</span><span>вт</span><span>ср</span><span>чт</span><span>пт</span><span>сб</span><span>вс</span>${cells}</div></div>`;
+}
 
 // ---------- мои часы ----------
 function renderMyHours() {
@@ -8333,7 +8424,8 @@ function prefetchJobs() {
   add("r:tk", "tk", {}, bar && mod("tk"));
   add("r:stock", "stock", {}, bar && mod("stock"));
   add("r:admin_tk", "admin_tk", {}, venue() && canEd("edit_tk") && mod("tk"));
-  add("myh0", "my_hours", { offset: 0 }, me.can_hours && mod("hours"));
+  if (payOn() && me.tips_name) add("r:my_month0", "my_month", { offset: 0 }, me.can_hours);
+  else add("myh0", "my_hours", { offset: 0 }, me.can_hours && mod("hours"));
   add("wm0", "waiter_month", { offset: 0 }, me.can_waiter && mod("waiters"));
   add("r:allergens", "allergens", {}, mod("menu"));
   add("adm", "admin_overview", {}, me.is_owner);
