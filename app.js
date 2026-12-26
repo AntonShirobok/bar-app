@@ -6171,6 +6171,7 @@ function renderAdminMoney() {
   view.innerHTML = `<div class="card" style="padding:0"><div class="list" style="margin:0">
     ${mod("tips") ? `<div class="item tap chev" data-act="aOpen" data-s="tips"><div class="t">Неделя: к выдаче по всем</div></div>` : ""}
     ${mod("salary") ? `<div class="item tap chev" data-act="aOpen" data-s="salary"><div class="t">Зарплата всех за месяц</div></div>` : ""}
+    ${feat().tabel && mod("tips") ? `<div class="item tap chev" data-act="aTabel"><div class="grow"><div class="t">Табель: люди и проценты</div><div class="s">деление чаевых, ставки, кто в табеле</div></div></div>` : ""}
     ${venue() && LS.get("payOk") === true ? `<div class="item tap chev" data-act="aPay"><div class="t">Ставки и чаевые</div><div class="s">ставки, «Взял», выручка, процент</div></div>` : ""}
     ${mod("waiters") && !(venue() && LS.get("payOk") === true) ? `<div class="item tap chev" data-act="aRates"><div class="t">Ставка за час по ролям</div></div>` : ""}</div></div>
     ${mod("tips") ? `<div class="card"><label class="l" style="margin-top:0">Нетмонет</label>
@@ -6677,6 +6678,124 @@ ACT.ppSave = (ds, el) => {
   ppCall(body, el);
 };
 ACT.ppReset = (ds, el) => ppCall({ op: "person", name: S.payPerson, rate: "", coef: "" }, el);
+
+// ---------- админка Bus: «Табель: люди и проценты» (таблица с формулами, сервер с feat.tabel) ----------
+// Деление чаевых: часы × процент. Скрипт (admin_tabel / admin_tabel_save) пишет только имя, процент, ставку, «взял», выручку и вычет.
+const TB_SEGS = [["week", "Чаевые"], ["people", "Люди"], ["month", "Месяц"]];
+let tbQ = Promise.resolve();
+ACT.aTabel = () => { S.tb = { seg: "week" }; push(renderTabel); };
+ACT.tbSeg = ds => { S.tb.seg = ds.s; drawTabel(); };
+async function renderTabel() {
+  setHead("Табель", "люди и проценты");
+  S.tb = S.tb || { seg: "week" };
+  if (S.tb.d) drawTabel(); else loading();
+  try { S.tb.d = await api("admin_tabel"); } catch (e) { return view.dataset.s === "renderTabel" && !S.tb.d ? fail(e) : toast(e.message); }
+  if (view.dataset.s === "renderTabel" && !view.contains(document.activeElement)) drawTabel();
+}
+const tbRate = p => p.rate === null ? "ставка не указана" : p.oklad ? `оклад ${money(p.rate)}` : `${money(p.rate)}/ч`;
+function drawTabel() {
+  const { d, seg } = S.tb, m = d.month, w = d.week;
+  let html = `<div class="seg">${TB_SEGS.map(([k, t]) => `<button data-act="tbSeg" data-s="${k}" class="${seg === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
+  if (seg === "week") html += `<div class="card"><div class="muted small">Неделя ${payDm(w.monday)}–${payDm(addDaysIso(w.monday, 6))} · «${h(w.tab)}»</div>
+      <div class="big num">${money(w.total)}</div><div class="muted small">чаевые бар, зал и Нетмонет вместе</div></div>
+    <div class="card" style="padding:0"><div class="list" style="margin:0">${d.people.map(p => `<div class="item tb-row"><div class="row between"><div class="t">${h(p.name)}</div><b class="num" data-tbpay="${h(p.name)}">${tbPay(p)}</b></div>
+      <div class="row tb-in"><span class="muted small num grow">${hrs(p.hours_week)} ч</span>
+        <label class="muted small">процент <input class="f num pay-in sm" inputmode="decimal" aria-label="Процент чаевых: ${h(p.name)}" data-tb="coef" data-n="${h(p.name)}" data-was="${tbNum(p.coef)}" value="${tbNum(p.coef)}"></label>
+        <label class="muted small">взял <input class="f num pay-in" inputmode="decimal" placeholder="0" aria-label="Взял: ${h(p.name)}" data-tb="took" data-n="${h(p.name)}" data-was="${payIn(p.took_week)}" value="${payIn(p.took_week)}"></label></div></div>`).join("")}</div></div>
+    <div class="muted small" style="margin:0 4px">Справа — сколько отдать: доля по часам и проценту минус «взял». 100 — полная доля, 50 — половина. Новый процент действует с этой недели, прошлые не пересчитываются.</div>`;
+  else if (seg === "people") html += `<div class="card" style="padding:0"><div class="list" style="margin:0">${d.people.map(p => `<div class="item tap chev" data-act="tbPerson" data-n="${h(p.name)}"><div class="grow"><div class="t">${h(p.name)}</div>
+      <div class="s num">${tbRate(p)} · чаевые ${tbNum(p.coef)}%${p.linked ? "" : " · не связан с приложением"}</div></div>${p.leaving ? '<span class="tag warn">уходит</span>' : ""}</div>`).join("")}</div></div>
+    ${d.free ? `<button class="btn" data-act="tbAdd">Добавить человека</button>` : ""}
+    <div class="muted small" style="margin:8px 4px 0">${d.free ? `Свободных мест в таблице: ${d.free}.` : "Все места в таблице заняты. Чтобы добавить человека, сначала убери кого-нибудь."}</div>`;
+  else html += `<div class="card"><div class="muted small" style="margin-bottom:6px">${h(m.title)}</div>
+      <label class="l" for="tbRev" style="margin-top:0">Выручка, ₽</label><input class="f num" id="tbRev" inputmode="decimal" placeholder="0" data-tb="revenue" data-was="${payIn(m.revenue)}" value="${payIn(m.revenue)}">
+      <label class="l" for="tbPct">Процент от выручки команде, %</label><input class="f num" id="tbPct" inputmode="decimal" data-tb="percent" data-was="${tbNum(m.percent)}" value="${tbNum(m.percent)}">
+      <label class="l" for="tbDed">Вычет инвентаризации, ₽</label><input class="f num" id="tbDed" inputmode="decimal" placeholder="0" data-tb="deduct" data-was="${payIn(m.deduct)}" value="${payIn(m.deduct)}">
+      <div class="muted small" style="margin-top:10px"><span id="tbAll">${tbAll(m)}</span>Процент и вычет делятся между людьми по часам месяца.</div></div>`;
+  view.innerHTML = html;
+  view.querySelectorAll("input[data-tb]").forEach(el => {
+    el.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); el.blur(); } });
+    const save = () => {
+      const v = el.value.trim(), k = el.dataset.tb;
+      if (v === el.dataset.was) return;
+      if (v === "" && (k === "coef" || k === "percent")) { el.value = el.dataset.was; return; }
+      el.dataset.was = v;
+      tbSave(k === "coef" ? { op: "person", name: el.dataset.n, coef: v } : k === "took" ? { op: "took", name: el.dataset.n, amount: v } : k === "percent" ? { op: "percent", value: v } : { op: "month", [k]: v });
+    };
+    el.addEventListener("change", save);
+  });
+}
+const tbNum = v => v === null || v === undefined ? "" : String(Math.round(v * 100) / 100).replace(".", ",");
+/** Пока печатают — меняем только цифры вокруг: перерисовка сбила бы курсор и сохранила недописанное. */
+function tbPatch(busy) {
+  const { people, month } = S.tb.d;
+  view.querySelectorAll("[data-tbpay]").forEach(el => { const p = people.find(x => x.name === el.dataset.tbpay); if (p) el.textContent = tbPay(p); });
+  view.querySelectorAll("input[data-tb]").forEach(el => {
+    if (el === busy) return;
+    const k = el.dataset.tb, p = people.find(x => x.name === el.dataset.n);
+    const v = k === "coef" ? p && tbNum(p.coef) : k === "took" ? p && payIn(p.took_week) : k === "percent" ? tbNum(month.percent) : payIn(month[k]);
+    if (v !== undefined) el.value = el.dataset.was = v;
+  });
+  const all = $("#tbAll"); if (all) all.innerHTML = tbAll(month);
+}
+const tbPay = p => p.pay_week === null ? "—" : money(p.pay_week);
+const tbAll = m => m.revenue && m.percent !== null ? `На всех: <b>${money(m.revenue * m.percent / 100)}</b>. ` : "";
+/** Записать правку. Запросы идут по очереди. */
+function tbSave(body, msg) {
+  const run = async () => {
+    let ok = true;
+    try { S.tb.d = await api("admin_tabel_save", body); toast(msg || "Сохранено"); } catch (e) { ok = false; toast(e.message); }
+    const a = document.activeElement;
+    if (view.dataset.s === "renderTabel") { if (ok && a && view.contains(a) && a.dataset.tb) tbPatch(a); else drawTabel(); }
+    return ok;
+  };
+  tbQ = tbQ.then(run, run);
+  return tbQ;
+}
+async function tbCall(body, el, msg) { el.disabled = true; if (await tbSave(body, msg)) back(); else el.disabled = false; }
+ACT.tbPerson = ds => { S.tbN = ds.n; push(renderTabelPerson); };
+function renderTabelPerson() {
+  const p = S.tb.d.people.find(x => x.name === S.tbN);
+  if (!p) return back();
+  setHead(p.name, "табель");
+  view.innerHTML = `<div class="card">
+      <label class="l" for="tpRate" style="margin-top:0">${p.oklad ? "Оклад, ₽ в месяц" : "Ставка, ₽ в час"}</label><input class="f num" id="tpRate" inputmode="decimal" placeholder="не указана" value="${payIn(p.rate)}">
+      <label class="l" for="tpCoef">Процент чаевых, %</label><input class="f num" id="tpCoef" inputmode="decimal" value="${tbNum(p.coef)}">
+      <div class="muted small" style="margin-top:8px">100 — полная доля по часам. Процент действует с этой недели, ставка — на весь текущий месяц.</div>
+      <button class="btn" data-act="tpSave">Сохранить</button></div>
+    ${p.linked ? "" : `<div class="card small muted">Человек не связан с аккаунтом в приложении, поэтому не видит свои часы и чаевые. Связать: «Админ» → «Все люди» → человек → «Имя в таблице чаевых».</div>`}
+    <div class="card">${p.leaving
+      ? `<div class="small">Уходит. Имя уберётся само, когда листы недель очистят для нового месяца.</div><button class="btn ghost" data-act="tpStay">Оставить в табеле</button>`
+      : `<div class="small muted">${p.busy ? `В листах недель есть записи (${hrs(p.hours_all)} ч). Имя останется до очистки листов для нового месяца, чтобы часы и деньги не потерялись.` : "Часов в этом месяце нет, место освободится сразу. Доступ в приложение не изменится."}</div><button class="btn danger" data-act="tpDel">Убрать из табеля</button>`}</div>`;
+}
+ACT.tpSave = (ds, el) => {
+  const p = S.tb.d.people.find(x => x.name === S.tbN), r = $("#tpRate").value.trim(), c = $("#tpCoef").value.trim(), body = { op: "person", name: S.tbN };
+  if (r !== payIn(p.rate)) body.rate = r;
+  if (c === "") return toast("Укажи процент чаевых");
+  if (c !== tbNum(p.coef)) body.coef = c;
+  if (body.rate === undefined && body.coef === undefined) return back();
+  tbCall(body, el);
+};
+ACT.tpDel = (ds, el) => { const p = S.tb.d.people.find(x => x.name === S.tbN); if (confirm(`Убрать из табеля: ${p.name}?`)) tbCall({ op: "remove", name: p.name }, el, p.busy ? "Уберётся с новым месяцем" : "Место освобождено"); };
+ACT.tpStay = (ds, el) => tbCall({ op: "stay", name: S.tbN }, el, "Остаётся в табеле");
+ACT.tbAdd = () => push(renderTabelAdd);
+function renderTabelAdd() {
+  setHead("Новый человек", "табель");
+  const us = S.tb.d.users;
+  view.innerHTML = `<div class="card">
+      ${us.length ? `<label class="l" for="taUser" style="margin-top:0">Сотрудник приложения</label><select class="f" id="taUser"><option value="">Не связывать</option>${us.map(u => `<option value="${u.id}">${h(u.name)}</option>`).join("")}</select>` : ""}
+      <label class="l" for="taName">Фамилия и имя</label><input class="f" id="taName" autocomplete="off" placeholder="Иванов Иван">
+      <label class="l" for="taRate">Ставка, ₽ в час</label><input class="f num" id="taRate" inputmode="decimal" value="380">
+      <label class="l" for="taCoef">Процент чаевых, %</label><input class="f num" id="taCoef" inputmode="decimal" value="100">
+      <div class="muted small" style="margin-top:8px">Имя появится во всех листах недель и в «ТабельБот».${us.length ? " Если выбрать сотрудника, он сразу увидит свои часы и чаевые в приложении." : ""}</div>
+      <button class="btn" data-act="taSave">Добавить</button></div>`;
+  const u = $("#taUser"); if (u) u.addEventListener("change", () => { const x = us.find(y => String(y.id) === u.value); if (x && !$("#taName").value.trim()) $("#taName").value = x.name; });
+}
+ACT.taSave = (ds, el) => {
+  const name = $("#taName").value.trim(), u = $("#taUser");
+  if (!name) return toast("Впиши фамилию и имя");
+  tbCall({ op: "add", name, rate: $("#taRate").value.trim(), coef: $("#taCoef").value.trim(), ...(u && u.value ? { user_id: Number(u.value) } : {}) }, el, "Добавлен в табель");
+};
 
 /** Очистка листов недель по кнопке: что выбрано — копируется в «Архив недель» и стирается. */
 ACT.aClear = () => push(renderWeeksClear);
