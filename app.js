@@ -3836,7 +3836,7 @@ function renderMore() {
   if (S.me.can_bar) html += group("Бар", [
     mod("tk") && (split() ? tile("tk", "🧪", "Заготовки", "премиксы, сиропы, что сделать") : tile("tk", "🍸", "Тех. карты", "поиск, ПФ, батч")),
     mod("stock") && (venue() ? tile("stock", "📦", "Сток", cards() ? "бутылки и остатки" : "остатки, заказ") : tile("stock", "🧪", "Заготовки", "что сделать по стоку")),
-    mod("guestshift") && tile("guest", "🎪", "Гостевая смена", "заказ и Excel")]);
+    mod("guestshift") && (evOn() ? tile("guest", "🎪", "Расчёт на мероприятие", "что приготовить и купить") : tile("guest", "🎪", "Гостевая смена", "заказ и Excel"))]);
   if (S.me.is_manager && !S.me.is_owner) html += group("Управление", [  // делегированная правка: только то, что владелец разрешил роли
     venue() && canEd("edit_menu") && mod("menu") && tile("mgMenu", "🍽", "Меню", "позиции бара и кухни"),
     venue() && canEd("edit_tk") && mod("tk") && !split() && tile("mgTk", "📋", "Техкарты", "рецепты и заготовки"),
@@ -4567,8 +4567,126 @@ function drawAl() {
 }
 ACT.alF = (ds, el) => { S.alFilter.has(ds.c) ? S.alFilter.delete(ds.c) : S.alFilter.add(ds.c); el.classList.toggle("on"); drawAl(); };
 
-// ---------- гостевая смена ----------
+// ---------- расчёт на мероприятие (feat.ev) ----------
+const evOn = () => feat().ev === true;
+const evN = x => String(Math.round(x * 100) / 100).replace(".", ",");
+/** 2300 мл → «2,3 л», 1250 гр → «1,25 кг». Так же считает сервер (event.qty). */
+const evQty = (x, u) => (u === "мл" || u === "гр") && x >= 1000 ? `${evN(x / 1000)} ${u === "мл" ? "л" : "кг"}` : `${fmt(x)} ${u === "гр" ? "г" : u}`.trim();
+async function renderEvent() {
+  setHead("Расчёт на мероприятие");
+  loading();
+  const nav = S.nav;
+  let r;
+  try { [r] = await Promise.all([api("event_plan"), loadTK()]); } catch (e) { return nav === S.nav && fail(e); }
+  if (nav !== S.nav) return;
+  S.guest = r.order;
+  S.ev = { ...r, link: "", t: 0, seq: 0, wait: null };
+  drawEvent();
+}
+function drawEvent() {
+  const o = S.guest;
+  view.innerHTML = `<div class="ev-cols"><div>
+    <div class="card"><label class="l" style="margin-top:0" for="evT">Название</label><input class="f" id="evT" maxlength="100" autocomplete="off" placeholder="Например, выездной бар, 100 гостей" value="${h(o.title)}"></div>
+    <div class="card"><div class="row between"><h2 style="margin:0">Коктейли</h2><span class="muted small" id="evSum"></span></div>
+      ${o.items.length ? `<div class="list ev-list">${o.items.map((i, n) => `<div class="item"><div class="grow"><div class="t">${h(i.name)}</div><div class="s" id="evS${n}"></div></div>
+        <div class="stepper"><button data-act="evQ" data-n="${n}" data-d="-10" aria-label="${h(i.name)}: меньше на 10">−</button><input class="num" data-n="${n}" type="number" inputmode="numeric" min="0" max="5000" aria-label="${h(i.name)}: порций" value="${i.n}">
+        <button data-act="evQ" data-n="${n}" data-d="10" aria-label="${h(i.name)}: больше на 10">+</button></div></div>`).join("")}</div>` : empty("🍹", "Добавь коктейли, и посчитаем, что приготовить и купить")}
+      <button class="btn ghost" data-act="evAdd">＋ Добавить коктейль</button></div></div>
+    <div id="evOut"></div></div>`;
+  $("#evT").addEventListener("input", e => { o.title = e.target.value; evSave(700); });
+  view.querySelectorAll(".ev-list input").forEach(inp => inp.addEventListener("change", e => {
+    const v = parseInt(e.target.value, 10), n = Number(e.target.dataset.n);
+    if (v > 0) { o.items[n].n = Math.min(5000, v); evSave(); drawEvent(); } else evDrop(n);
+  }));
+  evDraw();
+}
+/** Итог. Пока ждём свежий расчёт, старый остаётся на месте приглушённым. */
+function evDraw() {
+  const box = $("#evOut"), e = S.ev, o = S.guest;
+  if (!box) return;
+  $("#evSum").textContent = o.items.length ? `${o.items.reduce((a, i) => a + i.n, 0)} порций` : "";
+  const p = e.plan, info = new Map(p.items.map(i => [i.name, i]));
+  o.items.forEach((i, n) => { const el = $("#evS" + n), x = info.get(i.name); if (el) el.innerHTML = x && x.assumed ? "Порция не указана: весь рецепт за одну" : p.missing.includes(i.name) ? '<span class="ev-warn">Нет в рецептах, не посчитан</span>' : ""; });
+  if (!o.items.length) { box.innerHTML = ""; return; }
+  const row = (t, s, v) => `<div class="item"><div class="grow"><div class="t">${h(t)}</div>${s ? `<div class="s">${s}</div>` : ""}</div><b class="ev-v">${v}</b></div>`;
+  const card = (t, rows) => rows.length ? `<div class="card"><h2>${t}</h2><div class="list">${rows.join("")}</div></div>` : "";
+  box.innerHTML = `<div class="ev-res${e.busy ? " wait" : ""}" aria-busy="${!!e.busy}">
+    ${card("Приготовить", p.prep.map(i => row(i.name, i.why ? `<span class="ev-warn">${h(i.why)}</span>` : "Состав уже в покупках", evQty(i.need, i.unit))))}
+    ${card("Купить: бутылки", p.bottles.map(i => row(i.name, `${evQty(i.need, i.unit)} · бутылка ${evN(i.size / 1000)} л`, `${i.count} бут.`)))}
+    ${card("Купить: остальное", p.other.map(i => row(i.name, "", evQty(i.need, i.unit))).concat(p.loose.map(n => row(n, "В рецепте нет количества", "по вкусу"))))}</div>
+    ${p.items.length ? `<div class="card">
+      ${e.sheet ? `<button class="btn" data-act="evSheet">Сделать Google Таблицу</button>
+        <div class="muted small" style="margin:6px 2px 10px">Для принимающей стороны: порции, заготовки и закупка, без рецептов. Откроется у любого, у кого есть ссылка, но только для просмотра.</div>
+        <div id="evLink">${evLinkHtml()}</div>` : ""}
+      ${e.no_tg ? '<div class="muted small">Excel приходит в чат с ботом. Чтобы его получать, привяжи Telegram в профиле.</div>'
+        : `<button class="btn ${e.sheet ? "ghost" : ""}" data-act="evXlsx">Прислать Excel мне в чат</button><div class="muted small" style="margin:6px 2px 0">Файл для своих: внутри рецепты, порции можно менять.</div>`}
+      </div>` : ""}
+    <button class="btn danger" data-act="evClear">Очистить</button>`;
+}
+const evLinkHtml = () => !S.ev.link ? "" : `<div class="ev-link"><div class="s muted small">Ссылка готова</div><div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">
+  <button class="btn sm" data-act="link" data-url="${h(S.ev.link)}">Открыть</button><button class="btn sm" data-act="evCopy">Скопировать</button><button class="btn sm" data-act="evShare">Отправить в Telegram</button></div></div>`;
+/** Правка → через полсекунды сохраняем и считаем одним запросом; ответ на устаревшую правку не показываем. */
+function evSave(ms = 450) {
+  const e = S.ev;
+  e.busy = true; e.link = ""; e.seq++;
+  clearTimeout(e.t);
+  e.t = setTimeout(() => evFlush().catch(() => {}), ms);
+  evDraw();
+}
+function evFlush() {
+  const e = S.ev;
+  clearTimeout(e.t);
+  if (!e.busy) return e.wait || Promise.resolve();
+  const seq = e.seq, o = S.guest;
+  const run = async () => {
+    try {
+      const r = await api("event_plan", { title: o.title, items: o.items });
+      if (S.ev !== e || seq !== e.seq) return;
+      e.plan = r.plan; e.busy = false;
+      evDraw();
+    } catch (x) { if (S.ev === e && seq === e.seq) toast("Не сохранилось: " + x.message); throw x; }
+  };
+  return e.wait = (e.wait || Promise.resolve()).catch(() => {}).then(run);  // запросы по одному: последняя правка записывается последней
+}
+function evDrop(n) { S.guest.items.splice(n, 1); evSave(); drawEvent(); }
+ACT.evQ = ds => {
+  const n = Number(ds.n), it = S.guest.items[n];
+  it.n = Math.min(5000, it.n + Number(ds.d));
+  if (it.n <= 0) return evDrop(n);
+  const inp = $(`.ev-list input[data-n="${n}"]`); if (inp) inp.value = it.n;
+  evSave();
+};
+ACT.evAdd = async () => { try { await evFlush(); } catch (e) { return; } push(renderGuestPick); };
+ACT.evClear = async () => {
+  if (!await confirmBox("Очистить расчёт? Следующая Google Таблица получит новую ссылку.")) return;
+  S.guest = { title: "", items: [] };
+  evSave(0); drawEvent();
+};
+ACT.evXlsx = async (ds, el) => {
+  el.disabled = true;
+  try { await evFlush(); await api("event_xlsx"); toast("Excel отправлен в чат с ботом"); } catch (e) { toast(e.message); }
+  const b = $('[data-act="evXlsx"]'); if (b) b.disabled = false;
+};
+ACT.evSheet = async () => {
+  const e = S.ev, btn = on => { const b = $('[data-act="evSheet"]'); if (b) { b.disabled = on; b.textContent = on ? "Делаю таблицу…" : "Сделать Google Таблицу"; } };
+  btn(true);
+  try {
+    await evFlush();
+    btn(true);
+    const seq = e.seq, r = await api("event_sheet");
+    if (S.ev === e && seq === e.seq) { e.link = r.url; const l = $("#evLink"); if (l) l.innerHTML = evLinkHtml(); }
+  } catch (x) { toast(x.message); }
+  btn(false);
+};
+ACT.evCopy = async () => toast((await copyText(S.ev.link)) ? "Ссылка скопирована" : "Не получилось скопировать");
+ACT.evShare = () => {
+  const url = "https://t.me/share/url?url=" + encodeURIComponent(S.ev.link) + "&text=" + encodeURIComponent(S.guest.title || "Расчёт на мероприятие");
+  if (tg && tg.openTelegramLink) tg.openTelegramLink(url); else window.open(url);
+};
+
+// ---------- гостевая смена (бары на скрипте Google) ----------
 async function renderGuest() {
+  if (evOn()) return renderEvent();
   setHead("Гостевая смена");
   loading();
   let o;
@@ -4609,9 +4727,9 @@ function renderGuestPick() {
   const draw = () => {
     const q = norm($("#gq").value);
     const have = new Set(S.guest.items.map(i => i.name));
-    const list = S.tk.recipes.filter(r => !r.pf && r.portion && (!q || norm(r.name).includes(q))).slice(0, 80);
+    const list = S.tk.recipes.filter(r => !r.pf && (r.portion || evOn()) && (!q || norm(r.name).includes(q))).slice(0, 80);
     $("#gList").innerHTML = list.map(r => `<div class="item tap" data-act="gPick" data-id="${r.id}"><div class="grow"><div class="t">${h(r.name)}</div>
-      <div class="s">${h((S.tk.sheets.find(s => s.idx === r.sheet) || {}).title || "")} · ${fmt(r.portion)} ${h(r.unit)}</div></div>${have.has(r.name) ? '<span class="tag ok">в списке</span>' : ""}</div>`).join("") || empty("🔍", "Ничего не нашёл");
+      <div class="s">${h((S.tk.sheets.find(s => s.idx === r.sheet) || {}).title || "")} ${r.portion ? ` · ${fmt(r.portion)} ${h(r.unit)}` : " · порция не указана"}</div></div>${have.has(r.name) ? '<span class="tag ok">в списке</span>' : ""}</div>`).join("") || empty("🔍", "Ничего не нашёл");
   };
   $("#gq").addEventListener("input", draw);
   draw();
@@ -6512,7 +6630,7 @@ function drawAdminSettings() {
   const mods = `<div class="card"><h2>Разделы приложения</h2><div class="muted small">Выключенный раздел пропадает у всех. Данные в таблицах остаются.</div>
     <div class="list" style="margin-top:6px">${d.modules.map(m => {
       const on = stModOn(m.key), blocked = on && m.need.length && !m.need.every(n => { const x = d.modules.find(y => y.title === n); return x && stModOn(x.key); });
-      return `<div class="item"><div class="grow"><div class="t" style="${on ? "" : "color:var(--hint)"}">${h(m.title)}</div>
+      return `<div class="item"><div class="grow"><div class="t" style="${on ? "" : "color:var(--hint)"}">${h(m.key === "guestshift" && evOn() ? "Расчёт на мероприятие" : m.title)}</div>
         ${m.need.length ? `<div class="s">${blocked ? '<span class="tag warn">не работает</span> ' : ""}нужен раздел «${h(m.need.join("», «"))}»</div>` : ""}</div>
         ${m.own ? '<span class="tag">только у вас</span>' : `<label class="switch"><input type="checkbox" data-stmod="${m.key}" ${on ? "checked" : ""}><span></span></label>`}</div>`;
     }).join("")}</div></div>`;

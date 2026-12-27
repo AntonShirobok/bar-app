@@ -1318,3 +1318,11 @@ input.f.med-p { width: 108px; flex: none; min-height: 44px; margin: 0; font-size
 .nl-hc.py-on { background: var(--accent); color: var(--accent-text); }
 .py-cols { max-width: 520px; }
 @media (min-width: 900px) { .py-cols { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; } .py-cols .nl-hc { aspect-ratio: auto; min-height: 44px; } }
+
+/* ===== расчёт на мероприятие ===== */
+.ev-v { flex: none; white-space: nowrap; }
+.ev-warn { color: var(--warn); }
+.ev-res { transition: opacity .15s; }
+.ev-res.wait { opacity: .5; }
+.ev-link { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--bg); }
+@media (min-width: 900px) { .ev-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; } }
