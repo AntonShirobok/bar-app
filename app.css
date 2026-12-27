@@ -1085,6 +1085,8 @@ div.fl-tx { cursor: default; }
 .nl-cell .nl-val + .nl-chev { margin-left: 2px; }
 .nl-pn .nl-tag { background: var(--soft); color: var(--link); }
 .nl-pn { flex-wrap: wrap; justify-content: center; }
+#view[data-s="renderProfile"] #themeCard { margin-top: 0 !important; }
+#view[data-s="renderProfile"] .nl-list { break-inside: avoid; }
 /* блюдо и техкарта в новом виде */
 .nl-dtitle { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 4px 2px 6px; }
 .nl-dtitle h2 { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -.01em; }

@@ -413,9 +413,14 @@ function donut(split) {
 
 async function renderHome() {
   setHead(firstName() ? `Привет, ${firstName()}` : "Главная", human(S.me.today));
-  if (newLook() && $("#headAct")) $("#headAct").innerHTML = `<button class="nl-ava" data-act="open" data-s="profile" aria-label="Профиль">${h(initialsOf(S.me.name || firstName()))}</button>`;
+  headMe();
   if (S.booting) { const c = LS.get("dash"); if (c) drawHome(c); else loading(); return; }  // главную принесёт boot
   fresh("dash", "dashboard", {}, drawHome);
+}
+/** Новый вид: профиль открывается кружком справа вверху (главная и «Ещё»), личные настройки — внутри него. */
+const meOn = () => newLook() && !S.me.is_guest;
+function headMe() {
+  if (newLook() && $("#headAct")) $("#headAct").innerHTML = `<button class="nl-ava" data-act="open" data-s="profile" aria-label="Профиль">${h(initialsOf(S.me.name || firstName()))}</button>`;
 }
 function initialsOf(name) {
   const w = String(name || "").replace(/[^\p{L}\s]/gu, " ").trim().split(/\s+/);
@@ -3809,6 +3814,7 @@ function renderDish(k, bar) {
 // ================= ЕЩЁ =================
 function renderMore() {
   setHead("Ещё");
+  if (meOn()) headMe();
   // плитки: значок, название, короткая подпись; группы — подписью сверху
   const nlm = newLook() && !wide();  // новый вид на телефоне: сгруппированные списки вместо плиток
   const tile = (s, icon, t, sub) => nlm
@@ -3833,31 +3839,33 @@ function renderMore() {
     S.me.can_waiter && mod("waiters") && tile("waiter", "💵", "Смены и чаевые", "деньги за месяц"),
     !S.me.is_owner && S.me.perms && S.me.perms.tips_all && mod("tips") && tile("teamTips", "🫙", "Чаевые команды", "кто сколько за неделю"),
     S.me.can_quiz && mod("quiz") && !quizBeta() && tile("quiz", "🎓", "Тесты", "меню, аллергены, стандарты"),
-    tile("profile", "🙋", "Профиль", h(S.me.role || "роль не назначена"))]);
+    !meOn() && tile("profile", "🙋", "Профиль", h(S.me.role || "роль не назначена"))]);
   html += group("Общее", [
     mod("checkin") && tile("bar", "🍻", h(cfg().checkin_title), "кто сейчас в баре"),
     mod("menu") && tile("allergens", "🥜", "Аллергены", "фильтр «без…»"),
     S.me.is_owner && tile("admin", "🔐", "Админ", "люди, зарплаты"),
-    (S.me.can_web || WEB) && tile("web", "💻", "Компьютер", WEB ? "вы вошли здесь · выйти" : "открыть в браузере"),
+    !meOn() && (S.me.can_web || WEB) && tile("web", "💻", "Компьютер", WEB ? "вы вошли здесь · выйти" : "открыть в браузере"),
     devItems().length && tile("dev", "🚧", "В разработке", devItems().map(d => d.title).join(", "))]);
-  html += `
-    <div class="card" style="margin-top:14px"><h2>Тема</h2><div class="seg theme">${[["auto", WEB ? "Как в системе" : "Как в Telegram"], ["light", "Светлая"], ["dark", "Тёмная"]]
-      .map(([k, t]) => `<button data-act="theme" data-t="${k}" class="${THEME === k ? "on" : ""}">${t}</button>`).join("")}</div>
-      ${newLook() ? `<div class="muted small" style="margin:10px 0 4px">Цвет в светлой теме</div><div class="seg theme">${[["calm", "Спокойный"], ["bright", "Яркий"]]
-        .map(([k, t]) => `<button data-act="tone" data-t="${k}" class="${NL_TONE === k ? "on" : ""}">${t}</button>`).join("")}</div>` : ""}</div>
+  html += `${meOn() ? "" : themeCard()}
     <div class="muted small" style="text-align:center;margin-top:14px">Данные из Google Таблиц обновляются раз в 10 минут<br>версия ${APP_VER}</div>`;
   view.innerHTML = html;
 }
+/** Тема и цвет: в новом виде — в «Профиле», в прежнем — внизу «Ещё». */
+const themeCard = () => `<div class="card" id="themeCard" style="margin-top:14px"><h2>Тема</h2><div class="seg theme">${[["auto", WEB ? "Как в системе" : "Как в Telegram"], ["light", "Светлая"], ["dark", "Тёмная"]]
+      .map(([k, t]) => `<button data-act="theme" data-t="${k}" class="${THEME === k ? "on" : ""}">${t}</button>`).join("")}</div>
+      ${newLook() ? `<div class="muted small" style="margin:10px 0 4px">Цвет в светлой теме</div><div class="seg theme">${[["calm", "Спокойный"], ["bright", "Яркий"]]
+        .map(([k, t]) => `<button data-act="tone" data-t="${k}" class="${NL_TONE === k ? "on" : ""}">${t}</button>`).join("")}</div>` : ""}</div>`;
+const themeDraw = () => { const b = $("#themeCard"); if (b) b.outerHTML = themeCard(); };  // только карточка: почта и уведомления рядом не перезагружаются
 ACT.tone = ds => {
   NL_TONE = ds.t;
   try { localStorage.setItem("bar:tone", NL_TONE); } catch (e) {}
-  nlApply(); renderMore();
+  nlApply(); themeDraw();
 };
 ACT.theme = ds => {
   THEME = ds.t;
   try { localStorage.setItem("bar:theme", THEME); } catch (e) {}
   applyTheme(THEME, true);
-  renderMore();
+  themeDraw();
 };
 ACT.open = ds => push({ orders: renderOrders, waiter: () => renderWaiterMonth(0), myhours: renderMyHours, bar: renderBar, tk: renderTK, stock: renderStock, allergens: renderAllergens, guest: renderGuest, quiz: renderQuiz, dev: renderDev, schedfill: renderAdminSchedfill, admin: renderAdmin, profile: renderProfile, web: renderWeb, teamTips: () => { S.money.week = 0; return renderWeekDetail(); },
   inbox: renderInbox, flowEd: renderFlowEd,
@@ -4161,16 +4169,34 @@ ACT.nameSave = async (ds, el) => {
   } catch (e) { toast(e.message); if (el) el.disabled = false; }
 };
 
+/** Профиль в новом виде: кто я → уведомления → вход → оформление → связь с таблицами. */
+function drawProfileNL() {
+  const cell = (ic, t, v, act) => `<${act ? `button data-act="open" data-s="${act}"` : "div"} class="nl-cell"><span class="nl-sq">${nlSvg(ic)}</span><span class="nl-tx"><b>${t}</b></span><span class="nl-val">${h(v)}</span>${act ? `<span class="nl-chev">${nlSvg("right")}</span></button>` : "</div>"}`;
+  const sect = t => wide() ? "" : `<div class="nl-sect2">${t}</div>`;  // на компьютере карточки идут в две колонки — подписи разделов мешают
+  const links = (S.me.no_tg ? "" : cell("chat", "Telegram", S.me.tg_name || "привязан")) + (S.me.can_web || WEB ? cell("laptop", "Компьютер", WEB ? "вы вошли здесь" : "открыть в браузере", "web") : "");
+  view.innerHTML = nameCard() + (WEB && feat().push ? '<div class="card" id="pushCard"><div class="loader"></div></div>' : "") + sect("Вход") +
+    (links ? `<div class="nl-list">${links}</div>` : "") +
+    (S.me.no_tg ? `<div class="card" id="tgCard"><h2>Telegram</h2><div class="muted small">Вы вошли без Telegram. Привяжите его — и приложение откроется и из бота; всё (роль, часы, права) останется у вас.</div>
+      <button class="btn" data-act="tgLink" style="margin-top:8px">Привязать Telegram</button></div>` : "") +
+    (S.me.can_email ? '<div class="card" id="mailCard"><div class="loader"></div></div>' : "") +
+    sect("Оформление") + themeCard() + sect("В таблицах заведения") +
+    `<div class="nl-list">${cell("user", "Роль", S.me.role || "не назначена")}${cell("calendar", "В графике", S.me.schedule_name || "—")}${cell("wallet", "В таблице чаевых", S.me.tips_name || "—")}</div>
+    <div class="muted small" style="margin:-4px 6px 12px">Роль и имена назначает владелец. Если что-то не так — напиши ему.${S.me.no_tg ? "" : `<br>Ваш ID: ${S.me.id}`}</div>`;
+}
 function renderProfile() {
   setHead("Профиль");
   S.profileNL = newLook() && !wide();
-  const nlc = (ic, t, v) => `<div class="nl-cell"><span class="nl-sq">${nlSvg(ic)}</span><span class="nl-tx"><b>${t}</b></span><span class="nl-val">${h(v)}</span></div>`;
-  view.innerHTML = nameCard() + (S.profileNL ? `<div class="nl-sect2">В таблицах заведения</div><div class="nl-list">${nlc("user", "Роль", S.me.role || "не назначена")}${nlc("calendar", "В графике", S.me.schedule_name || "—")}${nlc("wallet", "В таблице чаевых", S.me.tips_name || "—")}</div>
-    <div class="muted small" style="margin:-4px 6px 12px">Роль и имена назначает владелец. Если что-то не так — напиши ему.</div>` : `<div class="card">
+  if (meOn()) {
+    drawProfileNL();
+    if (WEB && feat().push) pushLoad();
+    if (S.me.can_email) mailLoad();
+    return;
+  }
+  view.innerHTML = nameCard() + `<div class="card">
     <div class="stat"><span>Роль</span><b>${h(S.me.role || "не назначена")}</b></div>
     <div class="stat"><span>В графике</span><span>${h(S.me.schedule_name || "—")}</span></div>
     <div class="stat"><span>В таблице чаевых</span><span>${h(S.me.tips_name || "—")}</span></div>
-    <div class="muted small" style="margin-top:10px">Роль и имена назначает владелец. Если что-то не так — напиши ему.</div></div>`) + `
+    <div class="muted small" style="margin-top:10px">Роль и имена назначает владелец. Если что-то не так — напиши ему.</div></div>` + `
     ${WEB && feat().push ? '<div class="card" id="pushCard"><div class="loader"></div></div>' : ""}
     ${S.me.can_email ? '<div class="card" id="mailCard"><div class="loader"></div></div>' : ""}
     ${S.me.no_tg ? `<div class="card" id="tgCard"><h2>Telegram</h2><div class="muted small">Вы вошли без Telegram. Привяжите его — и приложение откроется и из бота; всё (роль, часы, права) останется у вас.</div>
@@ -4367,7 +4393,7 @@ async function passHint() {
   document.body.appendChild(box);
 }
 ACT.passHintX = () => { const b = $("#passHint"); if (b) b.remove(); };
-ACT.passHintGo = () => { ACT.passHintX(); S.passOpen = true; go("more"); ACT.open({ s: "profile" }); };
+ACT.passHintGo = () => { ACT.passHintX(); S.passOpen = true; if (S.stack[S.stack.length - 1] === renderProfile) renderProfile(); else ACT.open({ s: "profile" }); };
 ACT.mailChange = () => {
   $("#mailCard").innerHTML = `<h2>Почта для входа без Telegram</h2>
     <input class="f" id="mbEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="name@example.com" maxlength="120">
@@ -8275,6 +8301,7 @@ const NL_TILE = {
   wallet: '<path d="M19 7V5.5A1.5 1.5 0 0 0 17.5 4H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6"/><circle cx="16.5" cy="14" r="1.2"/>',
   jar: '<path d="M8 3h8M7.5 6h9M8 6c-2 1.5-3 3.5-3 6v6a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3v-6c0-2.5-1-4.5-3-6"/><path d="M9.5 13.5c1.5-1 3.5-1 5 0"/>',
   cocktail: '<path d="M4 4h16l-8 9zM12 13v8M8 21h8M15 4l3-2"/>',
+  chat: '<path d="M21 3 3 10.5l6.5 2.5L12 20z"/><path d="m9.5 13 5-4.5"/>',
   laptop: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
   chef: '<path d="M7 14v6h10v-6M7 14a4 4 0 1 1 1.5-7.7 4 4 0 0 1 7 0A4 4 0 1 1 17 14z"/><path d="M7 17h10"/>',
   ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
