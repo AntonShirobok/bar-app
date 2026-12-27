@@ -592,6 +592,7 @@ const tasksOn = () => feat().tasks === true;  // «Задачи на смену�
 const canFlow = () => modOn("shiftflow") && (S.me.is_owner || canEd("edit_flow"));
 
 /** Дни недели и общие отметки шага — только сервер, приславший feat.flow_days (скрипт Google их не хранит). */
+const alOn = () => feat().al === true;  // аллергены напитков правятся в приложении, фильтр отделяет непроверенное — только на общем сервере
 const glossOn = () => feat().gloss === true;  // сноски правятся в приложении, раздела «Соусы» в меню нет — только на общем сервере
 const flDays = () => feat().flow_days === true;
 const FL_WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
@@ -1759,7 +1760,9 @@ function renderRecipe(id, calc) {
     if (split() && map && menuEd() && S.amEdit && S.amData) html += inMenu ? `<button class="btn ghost cf-btn" data-act="rcpMenu" data-id="${r.id}" data-hide="1">Убрать из меню</button>`
       : `<button class="btn cf-btn" data-act="rcpMenu" data-id="${r.id}">${mx ? "Вернуть в меню" : "Поставить цену и добавить в меню"}</button>`;
   } else if (ed) html += `<button class="btn ghost sm" style="margin-top:8px" data-act="tkEdit" data-from="recipe" data-sheet="${h(ed.sh.name)}" data-row="${ed.rec.row}">✎ Править</button>`;
-  if (r.allergens.length) html += `<div style="margin-top:8px">${r.allergens.map(a => `<span class="tag warn">${h(S.tk.allergen_titles[a])}</span>`).join(" ")}
+  const mal = alOn() && map ? alOfRecipe(r, mx, pos) : null;
+  if (mal) html += mal;
+  else if (r.allergens.length) html += `<div style="margin-top:8px">${r.allergens.map(a => `<span class="tag warn">${h(S.tk.allergen_titles[a])}</span>`).join(" ")}
     ${r.allergens_checked ? "" : '<span class="muted small">— подсказка, не проверено</span>'}</div>`;
   html += `</div><div class="card"><h2>Пересчитать</h2><div class="chips">
     ${[["batch", "Как в ТК"], ["ml", r.unit === "гр" ? "Граммы" : "Миллилитры"], ...(ps && (!r.pf || c.mode === "pack") ? [["pack", "Пакеты"]] : []), ...(r.portion && !r.pf ? [["port", "Порции"]] : [])]
@@ -3476,7 +3479,7 @@ function mEdSections() {
 function drawMenuEd() {
   const nAdd = S.menuMode !== "kitchen" && mod("tk") && S.tk ? tkAddable(tkMenuMap() || new Map()).length : 0;
   view.innerHTML = mEdSeg() + `<input class="search" id="mq" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off" value="${h(S.menuQ || "")}">
-    ${nAdd && !split() ? `<button class="btn ghost cf-btn" data-act="t2mOpen">Добавить из техкарт · ${nAdd}</button>` : ""}<div id="mEdList"></div>
+    ${nAdd && !split() ? `<button class="btn ghost cf-btn" data-act="t2mOpen">Добавить из техкарт · ${nAdd}</button>` : ""}${alTodoBtn()}<div id="mEdList"></div>
     <button class="btn ghost cf-btn" data-act="${S.menuMode === "kitchen" ? 'kiSec" data-sheet="' : 'bmSec" data-row="0'}">＋ Раздел</button>
     ${S.menuMode === "kitchen" && glossOn() ? `<button class="btn ghost cf-btn" data-act="glList">Сноски к составу · ${(S.amKit.glossary_names || []).length}</button>` : ""}<div id="menuOut"></div>`;
   view.style.removeProperty("--mfold");
@@ -3561,6 +3564,10 @@ function menuItems() {
   return (S.menuMode === "kitchen" ? m.kitchen.items : m.bar)
     .filter(i => !(i.glossary && glossOn()) && (!q || norm(i.name + " " + (i.name_en || "") + " " + i.composition + " " + (i.sauce || "")).includes(q)) && ![...S.alFilter].some(c => i.allergens.includes(c)));
 }
+/** Включён фильтр «без…»: непроверенные позиции — отдельным списком, а не вперемешку с проверенными. → [проверенные, непроверенные] */
+const alSplit = items => alOn() && S.alFilter.size ? [items.filter(i => i.checked), items.filter(i => !i.checked)] : [items, []];
+const AL_NONE = '<div class="muted small" style="margin:8px 6px">Среди проверенных позиций ничего не нашлось.</div>';
+const alUnsure = () => `<div class="muted small" style="margin:0 6px 10px">${S.me.is_guest ? "Состав этих позиций ещё не проверен. Если есть аллергия, уточни у бара." : "Отмеченных аллергенов здесь не видно, но состав никто не проверял. Уточни, прежде чем советовать гостю с аллергией."}</div>`;
 function alTags(i) {
   const m = S.menu;
   const tags = i.allergens.map(a => `<span class="tag bad">${h(m.titles[a])}</span>`).concat((i.allergens_other || []).map(a => `<span class="tag">${h(a)}</span>`));
@@ -3598,8 +3605,9 @@ function drawMenu() {
   drawMenuOut();
 }
 function drawMenuList() {
-  const items = menuItems(), box = $("#menuList"), kitchen = S.menuMode === "kitchen", m = S.menu;
-  if (!items.length) { box.innerHTML = `<div class="card">${empty("🔍", "Ничего не подходит")}</div>`; return; }
+  const all = menuItems(), box = $("#menuList"), kitchen = S.menuMode === "kitchen", m = S.menu;
+  const [items, unsure] = alSplit(all);
+  if (!all.length) { box.innerHTML = `<div class="card">${empty("🔍", "Ничего не подходит")}</div>`; return; }
   const groups = {};
   items.forEach(i => (groups[i.section || "Меню"] = groups[i.section || "Меню"] || []).push(i));
   let order = Object.entries(groups).sort((x, y) => (/соус/i.test(x[0]) ? 1 : 0) - (/соус/i.test(y[0]) ? 1 : 0));
@@ -3618,7 +3626,7 @@ function drawMenuList() {
     return `<div class="card acc ${open ? "open" : ""}"><button class="acc-h" data-act="menuSec" data-k="${h(key)}">
         <span class="grow"><b>${h(g)}</b>${sub ? `<span class="muted small"> · ${h(sub)}</span>` : ""}</span><span class="muted small num">${list.length}</span><span class="acc-c"></span></button>
       ${open ? `<div class="acc-b">${list.map(i => menuRow(i, kitchen, anyPhoto)).join("")}</div>` : ""}</div>`;
-  }).join("");
+  }).join("") + (unsure.length ? `${items.length ? "" : AL_NONE}<div class="card"><h2>Не проверено · ${unsure.length}</h2>${alUnsure()}${unsure.map(i => menuRow(i, kitchen, unsure.some(x => x.photo))).join("")}</div>` : "");
 }
 /** Нажатие на строку меню → карточка; bar отличает позицию бара от блюда кухни с тем же «раздел|название». */
 const dishAttr = (i, kitchen) => `data-act="dish" data-k="${h(i.section + "|" + i.name)}"${kitchen ? "" : ' data-bar="1"'}`;
@@ -3666,7 +3674,7 @@ function nlMenuGroups(items) {
 }
 function nlDrawMenu() { nlDrawMenuList(); drawMenuOut(); }
 function nlDrawMenuList() {
-  const m = S.menu, kitchen = S.menuMode === "kitchen", items = menuItems(), n = S.alFilter.size;
+  const m = S.menu, kitchen = S.menuMode === "kitchen", found = menuItems(), n = S.alFilter.size, [items, unsure] = alSplit(found);
   const al = $("#nlAl");
   al.innerHTML = S.alOpen ? `<div class="nl-alpanel"><div class="small muted" style="margin:0 2px 6px">Скрыть позиции, где есть:</div><div class="nl-wrap">${Object.keys(m.titles).map(c =>
       `<button class="chip ${S.alFilter.has(c) ? "on" : ""}" data-act="menuAl" data-c="${c}">${h(m.titles[c])}</button>`).join("")}</div></div>`
@@ -3674,20 +3682,21 @@ function nlDrawMenuList() {
   const fb = view.querySelector(".nl-fbtn");
   if (fb) { fb.classList.toggle("on", !!(S.alOpen || n)); fb.innerHTML = `${nlSvg("wheat")}Аллергены${n ? `<span class="nl-badge">${n}</span>` : ""}`; }
   const box = $("#menuList"), nav = $("#nlNav");
-  if (!items.length && split() && !kitchen && !m.bar.length) {
+  if (!found.length && split() && !kitchen && !m.bar.length) {
     nav.innerHTML = "";
     box.innerHTML = `<div class="card nl-start">${empty("🍸", "<b>Меню пока пустое</b>")}<div class="muted">${menuEd() ? "Начни с раздела: коктейли, милкшейки, кофе. Потом добавь в него напитки с ценой и рецептом." : "Напитки появятся здесь, как только их добавят."}</div>
       ${menuEd() ? '<button class="btn cf-btn" data-act="mEdit">Заполнить меню</button>' : ""}</div>`;
     return;
   }
-  if (!items.length) {
+  if (!found.length) {
     nav.innerHTML = "";
     box.innerHTML = `${nlNote("search", "Ничего не нашлось", n ? "Попробуй убрать часть фильтров" : "Проверь, как написано название")}
       <button class="btn ghost" style="width:100%;margin-top:4px" data-act="nlMenuReset">Сбросить поиск и фильтры</button>`;
     return;
   }
   const [order, meta] = nlMenuGroups(items);
-  nav.innerHTML = order.map(([g, list], k) => `<button class="chip" data-act="nlSec" data-i="${k}">${h(g)} <small>${list.length}</small></button>`).join("");
+  nav.innerHTML = order.map(([g, list], k) => `<button class="chip" data-act="nlSec" data-i="${k}">${h(g)} <small>${list.length}</small></button>`).join("")
+    + (unsure.length ? `<button class="chip" data-act="nlSec" data-i="u">Не проверено <small>${unsure.length}</small></button>` : "");
   box.innerHTML = order.map(([g, list], k) => {
     const x = meta[g] || {}, anyPhoto = list.some(i => i.photo);
     const sub = [x.note, x.volume ? `цена за ${x.volume.replace(/(\d)\s*мл/, "$1 мл")}` : ""].filter(Boolean).join(" · ");
@@ -3698,7 +3707,8 @@ function nlDrawMenuList() {
     }
     return `<section class="nl-msec" id="nlsec${k}"><div class="nl-msec-h"><h2>${h(g)}</h2>${sub ? `<span>${h(sub)}</span>` : ""}</div>
       ${rows()}</section>`;
-  }).join("");
+  }).join("") + (unsure.length ? `${items.length ? "" : AL_NONE}<section class="nl-msec al-unsure" id="nlsecu"><div class="nl-msec-h"><h2>Не проверено</h2></div>${alUnsure()}
+      <div class="nl-list">${unsure.map(i => nlDish(i, kitchen, unsure.some(x => x.photo))).join("")}</div></section>` : "");
   mFoldTop();
 }
 /** Разделы меню свёрнуты, нажатие на заголовок открывает; при поиске и фильтре открыты все найденные. Открытые помним, пока открыто приложение. */
@@ -3785,13 +3795,13 @@ function renderDish(k, bar) {
     const fact = (t, v) => v ? `<div><small>${t}</small><b class="num">${h(v)}</b></div>` : "";
     const facts = fact("Цена", price) + fact(bar ? "Объём" : "Выход", bar ? volume : outW) + fact("Ккал", kc) + fact("Время", i.time);
     const via = Object.keys(i.allergens_via || {}).length ? '<p class="muted small" style="margin:6px 0 0">' + Object.entries(i.allergens_via).map(([c, n]) => h(S.menu.titles[c]) + ' — из «' + h(n.join('», «')) + '»').join('; ') + '</p>' : "";
-    const als = (i.allergens || []).length || (i.allergens_other || []).length;
+    const als = (i.allergens || []).length || (i.allergens_other || []).length, unsure = alOn() && !i.checked;
     view.innerHTML = `${i.photo ? `<img class="hero-photo" src="${h(photoSrc(i.photo, 1000))}" alt="${h(i.name)}">` : ""}
       ${descr ? `<div class="nl-ddesc">${h(descr)}</div>` : ""}
       ${facts ? `<div class="nl-facts">${facts}</div>` : ""}
       ${als ? `<div class="nl-warn"><div class="h">${nlSvg("alert")}Содержит</div>${alTags(i)}${via}</div>`
-        : bar && !i.checked ? "" : `<div class="nl-okbox">${nlSvg("check")}<b>Аллергенов из списка нет</b>${i.checked ? "" : '<span class="muted small"> · не проверено</span>'}</div>`}
-      ${composition}
+        : unsure ? `<div class="nl-okbox al-q">${nlSvg("alert")}<b>Аллергены не проверены</b></div>` : bar && !i.checked ? "" : `<div class="nl-okbox">${nlSvg("check")}<b>Аллергенов из списка нет</b>${i.checked ? "" : '<span class="muted small"> · не проверено</span>'}</div>`}
+      ${alEditBtn(k, bar)}${composition}
       ${(i.details || []).length ? `<div class="card">${i.details.map(x => `<h2 style="margin-top:8px">${h(x.label)}</h2><div>${h(x.value)}</div>`).join("")}</div>` : ""}
       ${i.kbju ? `<div class="card"><div class="stat"><span>Белки · жиры · углеводы</span><span class="right num">${g1(i.kbju.p)} · ${g1(i.kbju.f)} · ${g1(i.kbju.c)} г</span></div></div>` : ""}
       ${i.allergens_text ? `<div class="card">${row("Аллергены / диета", i.allergens_text)}</div>` : ""}
@@ -3803,7 +3813,8 @@ function renderDish(k, bar) {
     <div class="card"><div class="row between" style="align-items:flex-start"><h3>${h(i.name)}</h3>${price ? `<b class="num" style="font-size:18px">${h(price)}</b>` : ""}</div>
       ${descr ? `<div style="margin-top:6px">${h(descr)}</div>` : ""}${volume ? `<div class="muted small" style="margin-top:4px">${h(volume)}</div>` : ""}
       ${venue() && i.tk_id && S.me.can_bar ? `<button class="btn ghost sm" style="margin-top:8px" data-act="menuTk" data-id="${h(i.tk_id)}">Техкарта</button>` : ""}
-      ${alTags(i)}${Object.keys(i.allergens_via || {}).length ? '<div class="muted small" style="margin-top:4px">' + Object.entries(i.allergens_via).map(([c, n]) => h(S.menu.titles[c]) + ' — из «' + h(n.join('», «')) + '»').join('; ') + '</div>' : ''}</div>
+      ${alTags(i)}${Object.keys(i.allergens_via || {}).length ? '<div class="muted small" style="margin-top:4px">' + Object.entries(i.allergens_via).map(([c, n]) => h(S.menu.titles[c]) + ' — из «' + h(n.join('», «')) + '»').join('; ') + '</div>' : ''}
+      ${alOn() && !(i.allergens || []).length && !(i.allergens_other || []).length ? `<div class="muted small" style="margin-top:6px">${i.checked ? "Аллергенов из списка нет" : "Аллергены не проверены"}</div>` : ""}${alEditBtn(k, bar)}</div>
     ${composition}
     ${(i.details || []).length ? `<div class="card">${i.details.map(x => `<h2 style="margin-top:8px">${h(x.label)}</h2><div>${h(x.value)}</div>`).join("")}</div>` : ""}
     ${bar ? "" : `<div class="card">${row("Выход", i.weight || (i.kbju && i.kbju.g ? i.kbju.g + " г" : ""))}${i.calories || i.kbju ? `<div class="stat"><span>Калорийность, порция</span><span class="right">${kcalTotal(i)}</span></div>` : ""}
@@ -3842,7 +3853,7 @@ function renderMore() {
     !meOn() && tile("profile", "🙋", "Профиль", h(S.me.role || "роль не назначена"))]);
   html += group("Общее", [
     mod("checkin") && tile("bar", "🍻", h(cfg().checkin_title), "кто сейчас в баре"),
-    mod("menu") && tile("allergens", "🥜", "Аллергены", "фильтр «без…»"),
+    mod("menu") && !alOn() && tile("allergens", "🥜", "Аллергены", "фильтр «без…»"),
     S.me.is_owner && tile("admin", "🔐", "Админ", "люди, зарплаты"),
     !meOn() && (S.me.can_web || WEB) && tile("web", "💻", "Компьютер", WEB ? "вы вошли здесь · выйти" : "открыть в браузере"),
     devItems().length && tile("dev", "🚧", "В разработке", devItems().map(d => d.title).join(", "))]);
@@ -4431,6 +4442,99 @@ ACT.mailUnbind = async (ds, el) => {
   if (!confirm("Отвязать почту? Войти по ней больше не получится.")) return;
   el.disabled = true;
   try { const r = await api("email_unbind"); toast("Почта отвязана"); mailDraw(r); } catch (e) { toast(e.message); el.disabled = false; }
+};
+// ---------- аллергены: правка (общий сервер) ----------
+const alTitles = () => (S.amEdit && S.amEdit.allergen_titles) || (S.amKit && S.amKit.allergen_titles) || (S.menu && S.menu.titles) || {};
+const alOther = x => String(x || "").split(/[,;\n]/).map(t => t.trim()).filter(Boolean);
+/** Метки аллергенов и подпись, проверены ли. al — {allergens, other, checked, stale}. */
+function alLine(al) {
+  const t = alTitles(), tags = al.allergens.map(a => `<span class="nl-al">${h(t[a] || a)}</span>`).concat(alOther(al.other).map(a => `<span class="nl-al q">${h(a)}</span>`));
+  const st = al.checked ? (tags.length ? "проверено" : "аллергенов из списка нет") : al.stale ? "рецепт изменился, проверь заново" : "не проверено";
+  return `<span class="nl-als">${tags.join("")}<span class="nl-al ${al.checked ? "ok" : "q"}">${st}</span></span>`;
+}
+/** Аллергены на карточке рецепта — той позиции меню, с которой открыли; тому, кто правит меню, — с переходом к правке. */
+function alOfRecipe(r, mx, pos) {
+  if (menuEd() && S.amEdit && S.amData) {
+    const es = menuEntries(S.amEdit, S.amData).filter(e => e.it.al);
+    const e = (pos && es.find(x => x.it.name === pos.name && x.sec === pos.section)) || (mx && mx.e && mx.e.it.al ? mx.e : null);
+    return e ? `<button class="btn ghost al-line" data-act="alRow" data-row="${e.it.row}"><span class="nl-tx"><small>Аллергены</small>${alLine(e.it.al)}</span><span class="nl-chev">${nlSvg("right")}</span></button>` : null;
+  }
+  const bar = ((S.menu || LS.get("menu") || {}).bar) || [], i = (pos && bar.find(x => x.name === pos.name && x.section === pos.section)) || bar.find(x => x.tk_id === r.id);
+  return i ? `<div style="margin:10px 2px"><span class="muted small">Аллергены</span>${alLine({ allergens: i.allergens, other: (i.allergens_other || []).join(", "), checked: i.checked })}</div>` : null;
+}
+const alEditBtn = (k, bar) => alOn() && menuEd() ? `<button class="btn ghost cf-btn" style="margin:0 0 12px" data-act="alDish" data-k="${h(k)}"${bar ? ' data-bar="1"' : ""}>${nlSvg("wheat")} Изменить аллергены</button>` : "";
+/** Что ещё не проверено: видимые в меню позиции открытой вкладки. */
+function alTodo() {
+  if (!alOn() || !S.amData) return [];
+  const hid = S.amData.hidden;
+  if (S.menuMode === "kitchen") return ((S.amKit || {}).sections || []).filter(sc => sc.fields.includes("allergens_checked") && sc.fields.includes("allergens") && !hid.s["kitchen|" + sc.name])
+    .flatMap(sc => sc.items.filter(i => !i.allergens_checked && i.show !== false && !hid.i["kitchen|" + sc.name + "|" + i.name]).map(i => ({ sec: sc.name, name: i.name, row: i.row, sheet: sc.sheet, al: alKit(i) })));
+  return S.amEdit ? menuEntries(S.amEdit, S.amData).filter(e => e.on && e.it.al && !e.it.al.checked).map(e => ({ sec: e.sec, name: e.it.name, row: e.it.row, al: e.it.al })) : [];
+}
+const alKit = i => ({ allergens: Object.keys(i.allergens || {}).filter(c => i.allergens[c]), other: i.allergens_other || "", checked: !!i.allergens_checked, stale: false, composition: i.composition || "" });
+const alTodoBtn = () => { const n = alTodo().length; return n ? `<button class="btn ghost cf-btn" data-act="alList">${nlSvg("wheat")} Аллергены не проверены · ${n}</button>` : ""; };
+ACT.alList = () => push(renderAlTodo);
+function renderAlTodo() {
+  setHead("Проверить аллергены", S.menuMode === "kitchen" ? "кухня" : "бар");
+  const list = alTodo(), by = {};
+  if (!list.length) { view.innerHTML = `<div class="card">${empty("✅", "Всё проверено")}</div>`; return; }
+  list.forEach(x => (by[x.sec] = by[x.sec] || []).push(x));
+  view.innerHTML = `<p class="muted" style="margin:4px 6px 12px">Приложение отметило то, что нашло в составе. Открой позицию, сверь с этикетками и подтверди.</p>`
+    + Object.entries(by).map(([g, xs]) => `<div class="nl-sect2">${h(g)}</div><div class="nl-list">${xs.map(x => `<button class="nl-cell" data-act="alRow" data-row="${x.row}" data-sheet="${h(x.sheet || "")}"><span class="nl-tx"><b>${h(x.name)}</b>${x.al.allergens.length || x.al.other || x.al.stale ? alLine(x.al) : "<small>аллергенов не найдено</small>"}</span><span class="nl-chev">${nlSvg("right")}</span></button>`).join("")}</div>`).join("");
+}
+/** Открыть правку: строка меню бара или (sheet) блюдо кухни. */
+ACT.alRow = ds => {
+  const row = Number(ds.row), kf = ds.sheet ? kiFind(ds.sheet, row) : null, bf = ds.sheet ? null : bmFind(row), it = kf ? kf.it : bf && bf.it;
+  if (!it || (!ds.sheet && !it.al)) return toast("Меню изменилось — обнови экран");
+  const al = ds.sheet ? alKit(it) : it.al;
+  S.alf = { sheet: ds.sheet || "", row, name: it.name, codes: ds.sheet ? kf.sc.allergen_codes : Object.keys(alTitles()), other: !ds.sheet || kf.sc.fields.includes("allergens_other"),
+    check: !ds.sheet || kf.sc.fields.includes("allergens_checked"), al, on: new Set(al.allergens), txt: al.other };
+  push(renderAlForm);
+};
+ACT.alBm = () => { bmCollect(); ACT.alRow({ row: S.bm.row }); };
+ACT.alDish = async (ds, el) => {
+  const [sec, ...rest] = ds.k.split("|"), name = rest.join("|"), nav = S.nav;
+  el.disabled = true;
+  try {
+    if (ds.bar) await loadTkMenu(); else S.amKit = await rd("admin_kitchen", {}, { live: true });
+  } catch (e) { el.disabled = false; return toast(e.message); }
+  if (nav !== S.nav) return;
+  el.disabled = false;
+  if (ds.bar) {
+    const i = S.menu && S.menu.bar.find(x => x.section === sec && x.name === name), f = i && S.amEdit ? bmFind(i.row) : null;
+    return f && f.it.name === name ? ACT.alRow({ row: i.row }) : toast("Меню изменилось — обнови экран");
+  }
+  const sc = S.amKit.sections.find(x => x.name === sec && x.items.some(i => i.name === name));
+  if (!sc || !sc.fields.includes("allergens")) return toast(sc ? "В таблице этого раздела нет колонок аллергенов" : "Меню изменилось — обнови экран");
+  ACT.alRow({ sheet: sc.sheet, row: sc.items.find(i => i.name === name).row });
+};
+function renderAlForm() {
+  const f = S.alf, t = alTitles();
+  setHead(f.name, "аллергены");
+  view.innerHTML = `${f.al.stale ? `<div class="nl-okbox al-q">${nlSvg("alert")}<b>Рецепт изменился после прошлой проверки</b></div>` : ""}
+    <div class="card"><h2>Состав</h2><div>${f.al.composition ? h(f.al.composition) : '<span class="muted">Состав не указан: сверься с этикеткой</span>'}</div></div>
+    <div class="card"><h2>Что содержит</h2><div class="nl-wrap al-pick">${f.codes.map(c => `<button class="chip ${f.on.has(c) ? "on" : ""}" data-act="alTgl" data-c="${c}" aria-pressed="${f.on.has(c)}">${h(t[c] || c)}</button>`).join("")}</div>
+      ${f.other ? `<label class="l" for="alTxt">Другое</label><input class="f" id="alTxt" maxlength="200" autocomplete="off" placeholder="Через запятую: киви, мёд" value="${h(f.txt)}">` : ""}
+      <div class="muted small" style="margin-top:10px">${f.al.checked || !f.al.allergens.length ? "" : "Отмечено то, что приложение нашло в составе. "}Если аллергенов нет, не отмечай ничего.</div></div>
+    <button class="btn" data-act="alSave" data-ok="1">${f.check ? "Проверено, сохранить" : "Сохранить"}</button>
+    ${f.check ? '<button class="btn ghost" style="margin-top:10px" data-act="alSave">Сохранить без отметки «проверено»</button>' : ""}`;
+}
+ACT.alTgl = (ds, el) => { const on = S.alf.on; if (!on.delete(ds.c)) on.add(ds.c); el.classList.toggle("on", on.has(ds.c)); el.setAttribute("aria-pressed", on.has(ds.c)); haptic(); };
+ACT.alSave = async (ds, el) => {
+  const f = S.alf, ok = !!ds.ok, nav = S.nav, inp = $("#alTxt"), btns = view.querySelectorAll('[data-act="alSave"]');
+  f.txt = inp ? inp.value.trim() : f.txt;
+  const allergens = Object.fromEntries(f.codes.map(c => [c, f.on.has(c)]));
+  btns.forEach(b => (b.disabled = true));
+  try {
+    await mEdQ;  // правки меню, сделанные до этого, уже записаны — номера строк свежие
+    if (f.sheet) S.amKit = await api("admin_kitchen_save", { op: "update_item", sheet: f.sheet, row: f.row, was: f.name, allergens, ...(f.other ? { allergens_other: f.txt } : {}), ...(f.check ? { allergens_checked: ok } : {}) });
+    else S.amEdit = await api("admin_bar_allergens", { row: f.row, was: f.name, allergens, other: f.txt, checked: ok });
+  } catch (e) { btns.forEach(b => (b.disabled = false)); return toast(e.message); }
+  LS.set("menu", null); rdDrop("menu", "admin_menu", "admin_barmenu", "admin_kitchen", "tk");
+  rdPut(f.sheet ? "admin_kitchen" : "admin_barmenu", {}, f.sheet ? S.amKit : S.amEdit);
+  try { S.menu = await rd("menu", {}, { key: "menu", ttl: 0 }); } catch (e) {}  // карточке позиции нужно свежее меню
+  toast(ok && f.check ? "Проверено" : "Сохранено");
+  if (nav === S.nav) back();
 };
 // ---------- аллергены ----------
 async function renderAllergens() {
@@ -5389,6 +5493,7 @@ function renderBarMenuForm() {
     ${it ? fld("bmDesc", "Описание", v.desc, "Состав, объём порции", true) + fld("bmDescEn", "Описание ENG", v.desc_en, "", true) : ""}
     ${it ? '<div class="muted small" style="margin-top:8px">Нужна цена или описание — иначе таблица посчитает строку разделом.</div>' : ""}
     ${it ? bmTkField(v) : ""}
+    ${it && f && f.it.al ? `<label class="l">Аллергены</label><button class="btn ghost al-line" data-act="alBm">${alLine(f.it.al)}<span class="nl-chev">${nlSvg("right")}</span></button>` : ""}
     ${it && S.amEdit.photos ? bmPhotoBlock(b) : ""}
     ${!it && !b.row && split() ? `<div class="chips wrap" style="margin-top:10px">${SEC_IDEAS.filter(x => !S.amEdit.sections.some(s => tkeKey(s.name) === tkeKey(x))).map(x => `<button class="chip" data-act="bmIdea" data-n="${x}">${x}</button>`).join("")}</div>` : ""}
     <div class="row" style="margin-top:12px;gap:8px"><button class="btn" data-act="bmSave">Сохранить</button>
@@ -6226,14 +6331,14 @@ function renderAdminData() {
   setHead("Данные");
   const a = S.adm;
   view.innerHTML = `<div class="card"><button class="btn ghost" data-act="aRefresh">🔄 Перечитать таблицы сейчас</button>
-    ${mod("menu") ? `<button class="btn ghost" data-act="aAllergen">🧾 Дописать аллергены из ТК в таблицу</button>` : ""}</div>
+    ${mod("menu") && !alOn() ? `<button class="btn ghost" data-act="aAllergen">🧾 Дописать аллергены из ТК в таблицу</button>` : ""}</div>
     ${mod("salary") ? `<div class="card tapcard row between" data-act="aClear"><div><div class="t">🧹 Очистить листы недель</div>
       <div class="muted small">Перед новым месяцем: стирает часы и чаевые, сначала копирует в архив</div></div><span class="chev"></span></div>` : ""}
     ${mod("tips") ? `<div class="card"><label class="l" style="margin-top:0">Лист для этой недели (с ${h(human(a.week.monday))})</label>
     <select class="f" id="aWeek">${a.week.tabs.map(t => `<option ${t === a.week.tab ? "selected" : ""}>${h(t)}</option>`).join("") || `<option>${h(a.week.tab)}</option>`}</select>
     <div class="muted small" style="margin-top:6px">Выбирается сам: следующий после прошлой недели. Меняй, только если программа ошиблась — сюда пойдут все часы и чаевые этой недели. Посмотреть другие недели — «Деньги» → «Неделя».</div></div>` : ""}
     <div class="card"><div class="stat"><span>Бот на компьютере</span><span>${a.bot_online ? '<span class="tag ok">на связи</span>' : '<span class="tag bad">не на связи</span>'}</span></div>
-    ${mod("menu") ? `<div class="stat"><span>Лист «Аллергены»</span><span>${a.allergen_sheet ? "заполнен" : "пустой"}</span></div>` : ""}
+    ${mod("menu") && !alOn() ? `<div class="stat"><span>Лист «Аллергены»</span><span>${a.allergen_sheet ? "заполнен" : "пустой"}</span></div>` : ""}
     <div class="muted small" style="margin-top:6px">Без бота не работают «Чай» в чате, часы в личке и напоминания. Приложение работает и без него.</div></div>`;
   if ($("#aWeek")) $("#aWeek").addEventListener("change", async e => {
     const t = e.target.value;
@@ -8454,7 +8559,7 @@ function prefetchJobs() {
   if (payOn() && me.tips_name) add("r:my_month0", "my_month", { offset: 0 }, me.can_hours);
   else add("myh0", "my_hours", { offset: 0 }, me.can_hours && mod("hours"));
   add("wm0", "waiter_month", { offset: 0 }, me.can_waiter && mod("waiters"));
-  add("r:allergens", "allergens", {}, mod("menu"));
+  add("r:allergens", "allergens", {}, mod("menu") && !alOn());
   add("adm", "admin_overview", {}, me.is_owner);
   return jobs;
 }

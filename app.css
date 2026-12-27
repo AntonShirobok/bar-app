@@ -1087,6 +1087,14 @@ div.fl-tx { cursor: default; }
 .nl-pn { flex-wrap: wrap; justify-content: center; }
 #view[data-s="renderProfile"] #themeCard { margin-top: 0 !important; }
 #view[data-s="renderProfile"] .nl-list { break-inside: avoid; }
+/* аллергены: правка и непроверенное */
+.nl-al.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.nl-okbox.al-q .nl-ic { color: var(--hint); }
+.btn.al-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 10px; text-align: left; font-weight: 400; }
+:root[data-web] #view .btn.al-line { display: flex; width: 100%; max-width: none; margin: 10px 0 0; }
+.al-line .nl-als, .nl-tx .nl-als { display: flex; flex-wrap: wrap; gap: 4px; }
+.nl-tx .nl-als { margin-top: 4px; }
+.al-pick .chip { min-height: 40px; }
 /* блюдо и техкарта в новом виде */
 .nl-dtitle { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin: 4px 2px 6px; }
 .nl-dtitle h2 { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -.01em; }
